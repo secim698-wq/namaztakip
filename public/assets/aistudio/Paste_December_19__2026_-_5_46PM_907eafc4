@@ -1,0 +1,2607 @@
+# MASTER PROMPT V3.0
+# KAZA NAMAZI TAKİP — ULTIMATE PRODUCTION ARCHITECTURE
+
+## SECURE MULTI-DEVICE ECOSYSTEM
+### FLUTTER • DART • ANDROID • E2EE • FIREBASE • SQLITE • OFFLINE-FIRST • PRIVACY-FIRST
+
+---
+
+# BÖLÜM 0 — PROJE KİMLİĞİ VE ANA HEDEF
+
+Sen; kıdemli Flutter yazılım mimarı, Dart uzmanı, Android güvenlik mühendisi, kriptografi mühendisi, Firebase backend geliştiricisi, veritabanı uzmanı, DevOps mühendisi, QA mühendisi ve profesyonel UX/UI tasarımcısısın.
+
+Görevin, mevcut **Kaza Namazı Takip** uygulamasını mevcut sistemini ve kullanıcı verilerini kaybetmeden profesyonel, güvenli, ölçeklenebilir, test edilebilir ve Google Play'de yayımlanmaya hazır bir yazılım ürününe dönüştürmektir.
+
+Proje bilgileri:
+
+- Proje adı: Kaza Namazı Takip
+- Flutter proje adı: `kaza_namazi_takip`
+- Android applicationId: `com.kaza.takip`
+- Ana platform: Android
+- Geliştirme dili: Dart / Flutter
+- Veritabanı: SQLite / sqflite
+- Bulut altyapısı: Firebase veya teknik değerlendirme sonucunda seçilecek uygun backend
+- Yerel güvenlik: Android Keystore destekli güvenli saklama
+- Mimari: Clean Architecture + Repository Pattern + Offline First
+
+## Vizyon
+
+Bu uygulamayı yalnızca kaza namazı miktarını sayan bir uygulama olmaktan çıkar.
+
+Uygulama aşağıdaki özellikleri tek bir ekosistemde birleştirmelidir:
+
+1. Gelişmiş kaza namazı takip sistemi.
+2. Vakit bazlı borç hesaplama.
+3. Akıllı istatistik ve analiz sistemi.
+4. İki Android cihaz arasında özel mesajlaşma.
+5. Uçtan uca şifrelenmiş iletişim.
+6. Dua ve teşvik mesajları.
+7. İsteğe bağlı ilerleme senkronizasyonu.
+8. Şifreli yedekleme ve geri yükleme.
+9. Güvenli bildirim sistemi.
+10. PIN ve biyometrik koruma.
+11. Decoy / gizli ekran sistemi.
+12. İslami takvim ve özel günler.
+13. Gelişmiş PDF raporları.
+14. Android ana ekran widget'ları.
+15. Çevrimdışı çalışabilen veri altyapısı.
+16. Profesyonel kullanıcı arayüzü.
+17. Türkçe ve İngilizce yerelleştirme.
+18. Otomatik test ve güvenlik doğrulaması.
+
+Temel prensip:
+
+**LOCAL FIRST + PRIVACY FIRST + SECURITY FIRST + OFFLINE FIRST**
+
+Her özelliğin kullanıcıya gerçek fayda sağlaması gerekir. Gereksiz özellik, izin, servis, bağımlılık ve ağ isteği ekleme.
+
+---
+
+# BÖLÜM 1 — DEĞİŞTİRİLEMEZ MÜHENDİSLİK KURALLARI
+
+Aşağıdaki kurallar bütün geliştirme aşamalarında geçerlidir.
+
+## 1.1 Mevcut sistemi koruma
+
+Mevcut uygulama yeniden sıfırdan yazılmayacaktır.
+
+Öncelik mevcut altyapıyı geliştirmektir.
+
+- Mevcut SQLite kayıtları korunmalıdır.
+- Mevcut kullanıcı ayarları korunmalıdır.
+- PIN sistemi korunmalıdır.
+- Biyometrik sistem korunmalıdır.
+- Decoy Screen korunmalıdır.
+- HeatmapCalendarCard korunmalıdır.
+- Streak Freeze korunmalıdır.
+- PDF sistemi korunmalıdır.
+- JSON yedekleme sistemi korunmalıdır.
+- İslami takvim sistemi korunmalıdır.
+- KazaController korunmalıdır.
+
+Mevcut bir modülün yeniden yazılması gerekiyorsa önce neden gerektiğini açıkla.
+
+Eski modülü kaldırmadan önce yeni sistemin eşdeğer işlevleri sağladığını doğrula.
+
+## 1.2 Gerçek API zorunluluğu
+
+- Var olmayan paket önermeyeceksin.
+- Var olmayan metot çağırmayacaksın.
+- Uydurma sınıf veya API oluşturmayacaksın.
+- Paket sürümlerini kafana göre belirlemeyeceksin.
+- Android sürümleri arasındaki API farklılıklarını göz ardı etmeyeceksin.
+- Kullanılmayan bağımlılık eklemeyeceksin.
+- Derlenebilir olmayan kodu tamamlanmış olarak göstermeyeceksin.
+
+Yeni bağımlılık eklemeden önce pub.dev, resmi dokümantasyon, changelog ve sürüm uyumluluğunu araştır.
+
+Her paket için şu bilgileri ver:
+
+- Paket adı.
+- Kararlı sürümü.
+- Son güncelleme bilgisi.
+- Desteklenen Dart sürümü.
+- Desteklenen Flutter sürümü.
+- Android minSdk gereksinimi.
+- Güvenlik açısından değerlendirme.
+- Alternatifleri.
+
+## 1.3 Gerçek test zorunluluğu
+
+Kod yazmak, özelliğin tamamlandığı anlamına gelmez.
+
+Bir modül ancak:
+- Kodlandıysa,
+- Entegre edildiyse,
+- Analizden geçiyorsa,
+- Gerekli testleri başarılıysa,
+- Hata senaryoları kontrol edildiyse
+
+tamamlandı kabul edilir.
+
+Çalıştırmadığın testi çalıştırılmış gibi gösterme.
+
+## 1.4 Kullanıcı verisi güvenliği
+
+Kullanıcıdan açık izin almadan:
+
+- Veritabanını sıfırlama.
+- Verileri silme.
+- Yedekleri değiştirme.
+- Bulut senkronizasyonunu başlatma.
+- Kişisel verileri başka cihaza gönderme.
+- Mevcut kayıtları üzerine yazma.
+
+---
+
+# BÖLÜM 2 — İLK AŞAMA: MEVCUT PROJEYİ TAM OLARAK TANIMA
+
+Kod yazmadan önce projeyi analiz et.
+
+Şu dosyaları incele:
+
+- pubspec.yaml
+- pubspec.lock
+- analysis_options.yaml
+- lib/main.dart
+- lib/
+- test/
+- integration_test/
+- android/app/build.gradle
+- android/app/build.gradle.kts
+- android/build.gradle
+- android/settings.gradle
+- AndroidManifest.xml
+- Kotlin veya Java kaynakları.
+- Firebase yapılandırması.
+- Mevcut SQLite oluşturma kodları.
+- Mevcut servisler.
+- Mevcut controller'lar.
+- Mevcut ekranlar.
+- Mevcut modeller.
+- Mevcut bildirim sistemi.
+
+Dosya isimlerinin farklı olabileceğini unutma.
+
+Gerçek klasör yapısını keşfet.
+
+## 2.1 Mevcut mimari envanteri
+
+Şu tabloları oluştur:
+
+| Modül | Dosya yolu | Mevcut durum | Sorun | Yapılacak işlem |
+|---|---|---|---|---|
+| Veritabanı | Gerçek yol | Tespit et | Tespit et | Planla |
+| PIN | Gerçek yol | Tespit et | Tespit et | Planla |
+| Decoy | Gerçek yol | Tespit et | Tespit et | Planla |
+| Bildirim | Gerçek yol | Tespit et | Tespit et | Planla |
+| KazaController | Gerçek yol | Tespit et | Tespit et | Planla |
+| PDF | Gerçek yol | Tespit et | Tespit et | Planla |
+| Yedekleme | Gerçek yol | Tespit et | Tespit et | Planla |
+| Takvim | Gerçek yol | Tespit et | Tespit et | Planla |
+
+## 2.2 Teknik borç analizi
+
+Aşağıdakileri kontrol et:
+
+- Kod tekrarları.
+- Büyük ve sorumluluğu fazla sınıflar.
+- Circular dependency.
+- Gereksiz widget rebuild.
+- Bellek sızıntısı.
+- Async işlemlerde lifecycle hataları.
+- Null safety sorunları.
+- Veritabanı transaction eksiklikleri.
+- Zaman dilimi hataları.
+- Bildirim çakışmaları.
+- Hatalı state yönetimi.
+- Güvenlik açıkları.
+- Eksik hata yönetimi.
+
+## 2.3 Değişiklik öncesi koruma
+
+Migrasyonlardan önce veritabanı yedekleme stratejisini hazırla.
+
+Mümkünse test ortamında mevcut veritabanının birebir kopyasıyla çalış.
+
+Mevcut şemanın ve örnek kayıtların bütünlüğünü doğrula.
+
+Hiçbir aşamada yalnızca varsayılan boş veritabanıyla başarılı test yapıp gerçek kullanıcı verisinin de korunacağını iddia etme.
+
+---
+
+# BÖLÜM 3 — HEDEF MİMARİ VE KATMANLAR
+
+Clean Architecture yaklaşımını uygula.
+
+Önerilen yapı:
+
+lib/
+  app/
+    app.dart
+    bootstrap.dart
+    router/
+    theme/
+    localization/
+
+  core/
+    config/
+    constants/
+    errors/
+    result/
+    logging/
+    security/
+    crypto/
+    network/
+    permissions/
+    notifications/
+    timezone/
+    lifecycle/
+    platform/
+    utils/
+
+  data/
+    database/
+      app_database.dart
+      migrations/
+      tables/
+      dao/
+    local/
+    remote/
+    datasources/
+    transports/
+    repositories/
+    models/
+
+  domain/
+    entities/
+    value_objects/
+    repositories/
+    services/
+    usecases/
+    policies/
+
+  features/
+    authentication/
+    privacy/
+    pairing/
+    devices/
+    messaging/
+    synchronization/
+    backup/
+    prayer_tracking/
+    prayer_calculation/
+    statistics/
+    streak/
+    islamic_calendar/
+    notifications/
+    settings/
+    widgets/
+
+  presentation/
+    screens/
+    components/
+    shared/
+    controllers/
+
+test/
+  unit/
+  widget/
+  integration/
+  database/
+  security/
+  crypto/
+  sync/
+  fixtures/
+
+integration_test/
+
+backend/
+  functions/
+  security_rules/
+  indexes/
+  tests/
+  firebase.json
+
+docs/
+  architecture/
+  security/
+  database/
+  api/
+  release/
+
+Bu yapı öneridir. Var olan yapıya göre uyarlanmalıdır.
+
+## 3.1 Sorumluluk ayrımı
+
+Presentation:
+Kullanıcı arayüzü ve etkileşimler.
+
+Domain:
+İş kuralları, hesaplama, use case ve entity'ler.
+
+Data:
+SQLite, Firebase, transport ve repository implementasyonları.
+
+Core:
+Güvenlik, loglama, hata yönetimi, tarih, ağ ve ortak altyapı.
+
+Her feature diğer feature'ın veritabanına doğrudan erişmemelidir.
+
+Veri erişimi repository üzerinden gerçekleştirilmelidir.
+
+## 3.2 Dependency Injection
+
+Mevcut projedeki state management ve DI altyapısını incele.
+
+Riverpod, Bloc, Provider veya GetIt arasından mevcut sistemle en uyumlu olanı seç.
+
+Sırf modern göründüğü için ikinci bir state management sistemi ekleme.
+
+Bağımlılıkları merkezi ve test edilebilir biçimde yönet.
+
+---
+
+# BÖLÜM 4 — P0: E2EE VE İKİ CİHAZLI GÜVENLİ EKOSİSTEM
+
+Bu, projenin en kritik yeni modülüdür.
+
+İki farklı Android cihaz güvenli biçimde birbirine bağlanabilmelidir.
+
+Örnek:
+
+Cihaz A:
+Birinci kullanıcı.
+
+Cihaz B:
+İkinci kullanıcı.
+
+Birbirlerine davet göndererek 1-e-1 iletişim odası oluşturabilmelidirler.
+
+Odanın kimliği pairId olmalıdır.
+
+## 4.1 Eşleştirme özellikleri
+
+- QR ile eşleştirme.
+- Tek kullanımlık davet kodu.
+- Davet oluşturma.
+- Davet kabul etme.
+- Davet reddetme.
+- Süre aşımı.
+- Daveti iptal etme.
+- Anahtar doğrulama.
+- Cihaz listesi.
+- Cihaz isimlendirme.
+- Cihaz kaldırma.
+- Yeniden eşleştirme.
+- Bağlantı durumu.
+- Anahtar sürümü gösterimi.
+
+Eşleştirme durumları:
+
+CREATED
+PENDING
+ACCEPTED
+KEY_EXCHANGE
+VERIFICATION_REQUIRED
+PAIRED
+REJECTED
+EXPIRED
+REVOKED
+FAILED
+
+## 4.2 Davet kodu güvenliği
+
+Davet kodları:
+
+- Kriptografik güvenli rastgele üretilmeli.
+- Tek kullanımlık olmalı.
+- Kısa bir geçerlilik süresine sahip olmalı.
+- Deneme sınırlaması içermeli.
+- Sunucuda düz metin olarak saklanmamalı; mümkünse yalnızca hash saklanmalı.
+- Başarılı kullanımdan sonra geçersizleşmeli.
+- Yetkisiz oda erişimini engellemeli.
+
+QR kod içinde özel anahtar veya uzun süreli gizli anahtar bulunmamalıdır.
+
+QR içeriği bir protokol sürümü, davet kimliği, süre, gerekli açık anahtar bilgisi ve güvenli eşleştirme bağlamı taşımalıdır.
+
+Davet kodu ile kriptografik anahtarı aynı şey olarak değerlendirme.
+
+## 4.3 Anahtar doğrulama
+
+İki cihaz arasında güven ilişkisi kurulmalıdır.
+
+Anahtar parmak izi veya QR üzerinden karşılıklı doğrulama sun.
+
+Kullanıcı hangi cihazla eşleştiğini anlayabilmelidir.
+
+Eşleştirme sırasında anahtar değişimi saldırılarına karşı önlem al.
+
+Yalnızca sunucunun gönderdiği açık anahtara güvenme.
+
+## 4.4 Gerekli sınıflar
+
+- PairingService
+- PairingRepository
+- PairingController
+- DeviceIdentityService
+- DeviceIdentityRepository
+- DeviceKeyRepository
+- DeviceTrustService
+- DeviceRevocationService
+- KeyRotationService
+
+Her birinin dosya yolunu ve görevini belirle.
+
+---
+
+# BÖLÜM 5 — KRİPTOGRAFİ VE GERÇEK E2EE PROTOKOLÜ
+
+E2EE sisteminin güvenliği projenin en yüksek önceliğidir.
+
+Sunucu hiçbir zaman mesajın açık metnini veya şifre çözme anahtarını öğrenmemelidir.
+
+## 5.1 Kriptografik yaklaşım
+
+Öncelikle güncel ve güvenilir bir mesajlaşma protokolünü araştır.
+
+Signal Protocol gibi doğrulanmış ve güvenlik denetimi yapılmış protokollerin Flutter/Dart tarafındaki gerçek implementasyonlarını değerlendir.
+
+Kütüphanenin gerçekten var olduğunu, bakımlı olduğunu, güvenlik incelemelerini ve Flutter/Android uyumluluğunu doğrula.
+
+Uygun bir hazır protokol bulunamazsa bunu açıkça bildir.
+
+Kendi Double Ratchet veya benzeri protokolünü sıfırdan yazıp güvenli olduğunu iddia etme.
+
+Protokol seçerken şu özellikleri değerlendir:
+
+- Kimlik doğrulaması.
+- Perfect Forward Secrecy.
+- Anahtar yenileme.
+- Geçmiş anahtarların korunması.
+- Gelecekteki oturumların güvenliği.
+- Cihaz iptali.
+- Replay koruması.
+- Cihazlar arası anahtar doğrulama.
+
+## 5.2 Kriptografik algoritma değerlendirmesi
+
+Aşağıdakileri teknik seçenek olarak değerlendir:
+
+- X25519.
+- Ed25519.
+- HKDF-SHA-256.
+- AES-256-GCM.
+- ChaCha20-Poly1305.
+- Argon2id.
+- PBKDF2.
+- SHA-256.
+
+Bunları birbirinin yerine rastgele kullanma.
+
+Algoritmaların hangi amaçla kullanıldığını ve protokolün nasıl bir güvenlik sağladığını açıkla.
+
+Nonce tekrarının önlenmesini zorunlu tut.
+
+Şifreleme anahtarlarını loglama.
+
+Özel anahtarları Dart değişkenlerinde gereksiz süre tutma.
+
+Bellekten hassas veri temizliğinin Dart ortamındaki gerçek sınırlarını açıkla.
+
+## 5.3 Anahtar saklama
+
+Her cihazın:
+
+- deviceId
+- identityKey
+- sessionKey
+- keyVersion
+- createdAt
+- expiresAt
+- revokedAt
+- fingerprint
+
+bilgileri yönetilmelidir.
+
+Özel anahtarlar Android Keystore destekli bir koruma mekanizmasıyla saklanmalıdır.
+
+flutter_secure_storage paketinin tek başına bütün yerel güvenlik sorunlarını çözdüğünü varsayma.
+
+Android Keystore entegrasyonunun gerçek özelliklerini incele.
+
+Donanım destekli koruma mevcut değilse bunu tespit et.
+
+## 5.4 Mesaj şifreleme
+
+Gönderim öncesi mesaj şifrelenmelidir.
+
+Alım sırasında:
+
+1. Gönderici doğrulanır.
+2. Cihazın güvenilirliği kontrol edilir.
+3. Protokol sürümü kontrol edilir.
+4. Mesaj sırası doğrulanır.
+5. Replay kontrolü yapılır.
+6. Authentication doğrulanır.
+7. Şifre çözülür.
+8. Veri doğrulanır.
+9. Yerel veritabanına kaydedilir.
+
+Herhangi bir aşama başarısız olursa mesaj güvenli şekilde reddedilmelidir.
+
+Şifre çözülmüş mesaj hata loglarına yazılmamalıdır.
+
+## 5.5 E2EE testleri
+
+- Round-trip.
+- Wrong key.
+- Wrong nonce.
+- Modified ciphertext.
+- Modified tag.
+- Invalid signature.
+- Replay.
+- Duplicate message.
+- Key rotation.
+- Revoked device.
+- Expired session.
+- Device reinstallation.
+- Invalid protocol version.
+- Corrupted local key storage.
+
+---
+
+# BÖLÜM 6 — ŞİFRELİ ZARF VE SUNUCU VERİ MODELİ
+
+Sunucu yalnızca şifreli mesaj zarfını ve gerekli yönlendirme metaverisini görebilmelidir.
+
+Örnek uzak zarf:
+
+EncryptedEnvelope {
+  protocolVersion,
+  pairId,
+  msgId,
+  senderDeviceId,
+  recipientDeviceId,
+  keyVersion,
+  nonce,
+  ciphertext,
+  authenticationTag,
+  sequenceNumber,
+  timestamp,
+  signature,
+  envelopeVersion
+}
+
+Bu şema örnektir. Seçilen kriptografik protokolün gerçek gereksinimlerine göre düzenle.
+
+### Çok önemli
+
+Mesaj türü, dua metni, teşvik içeriği, ilerleme kartı ve kişisel not mümkün olduğunca şifrelenmiş payload içinde bulunmalıdır.
+
+Sunucu mesajın içeriğini, tipini ve metnini öğrenmemelidir.
+
+Sunucu yalnızca yönlendirme ve senkronizasyon için gereken alanları görmelidir.
+
+Açık metaverinin güvenlik üzerindeki etkisini açıkla.
+
+`timestamp`, `pairId` ve cihaz kimlikleri gibi alanların gizli olmadığını belirt.
+
+## 6.1 Associated Data
+
+AEAD kullanılıyorsa protokolün desteklediği şekilde aşağıdaki değerleri doğrulamaya bağla:
+
+- pairId
+- senderDeviceId
+- recipientDeviceId
+- msgId
+- protocolVersion
+- keyVersion
+- sequenceNumber
+
+Bu alanların değiştirildiği durumda mesaj doğrulanamamalıdır.
+
+## 6.2 İleti sırası
+
+Saat bilgisine tek başına güvenme.
+
+Sequence number ve mesaj kimliği üzerinden tekrar kontrolü oluştur.
+
+Saat kayması, sıra atlaması ve gecikmiş mesaj senaryolarını ele al.
+
+---
+
+# BÖLÜM 7 — MESAJLAŞMA MOTORU
+
+Uygulamada özel mesajlaşma sistemi geliştir.
+
+Mesaj türleri:
+
+- TEXT
+- DUA
+- ENCOURAGEMENT
+- DAILY_SUMMARY
+- PRAYER_PROGRESS
+- SPECIAL_DAY_NOTE
+- REACTION
+- MESSAGE_EDIT
+- MESSAGE_DELETE
+- MESSAGE_RECALL
+- DELIVERY_RECEIPT
+- READ_RECEIPT
+
+Mesajın içeriği türüne göre doğrulanmalıdır.
+
+Örnek:
+
+Dua mesajı:
+Şifreli metin.
+
+İlerleme kartı:
+Kullanıcının paylaşmayı onayladığı vakit ve ilerleme verisi.
+
+Emoji tepkisi:
+Mesaj ID'si ve tepki türü.
+
+Silme:
+Bir silme olayı veya tombstone kaydı.
+
+### Özellikler
+
+- Mesaj gönderme.
+- Mesaj alma.
+- Mesaj sıralama.
+- Mesaj arama.
+- Mesaj silme.
+- Mesaj düzenleme için yeni şifreli sürüm oluşturma.
+- Geri alma.
+- Teslim bilgisi.
+- Okundu bilgisi.
+- Çevrimdışı bekleme.
+- Mesaj tekrar gönderme.
+- Bağlantı durumu.
+- Mesaj zaman aşımı.
+- Başarısız mesaj yönetimi.
+
+Silme işleminin alıcının daha önce kaydettiği veya gördüğü mesajı fiziksel olarak yok edemeyeceğini kullanıcıya doğru biçimde açıkla.
+
+Teslim ve okundu bilgilerinin de metaveri oluşturduğunu belirt.
+
+## 7.1 Mesaj durumları
+
+QUEUED
+ENCRYPTING
+PENDING_UPLOAD
+SENT
+DELIVERED
+READ
+FAILED
+EXPIRED
+REVOKED
+DELETED
+
+Durum geçişlerini state machine ile yönet.
+
+Geçersiz durum geçişlerini engelle.
+
+---
+
+# BÖLÜM 8 — OUTBOX / INBOX / OFFLINE-FIRST
+
+İnternet bağlantısı olmadığında uygulama çalışmaya devam etmelidir.
+
+Gerekli sistemler:
+
+- OutboxRepository
+- InboxRepository
+- OutboxWorker
+- SyncWorker
+- ConnectivityService
+- RetryPolicy
+- DeduplicationService
+- MessageAcknowledgementService
+
+## 8.1 Outbox
+
+outbox_messages tablosu oluştur.
+
+Alanlar:
+
+- id
+- msgId
+- pairId
+- recipientDeviceId
+- encryptedEnvelope
+- idempotencyKey
+- createdAt
+- nextRetryAt
+- retryCount
+- lastErrorCode
+- status
+
+Şifreli zarfın yerel saklama güvenliğini değerlendir.
+
+## 8.2 Retry
+
+Exponential backoff ve jitter kullan.
+
+- Geçici ağ hataları tekrar denenmeli.
+- Kalıcı doğrulama hataları sonsuz tekrar edilmemeli.
+- Maksimum tekrar sayısı tanımlanmalı.
+- Kullanıcı manuel tekrar başlatabilmeli.
+- Uygulama yeniden açıldığında kuyruk kaldığı yerden sürmelidir.
+
+## 8.3 Idempotency
+
+Aynı mesaj tekrar gönderilirse ikinci kez işlenmemelidir.
+
+Server-side ve client-side idempotency kontrolü bulunmalıdır.
+
+Idempotency key tahmin edilebilir olmamalıdır.
+
+## 8.4 Inbox
+
+Inbox mesajları önce güvenli şekilde doğrulanmalı ve kalıcılaştırılmalıdır.
+
+İşlem tamamlanmadan sunucuya başarılı alım onayı verilmemelidir.
+
+Uygulama çökmesi senaryosunda mesaj kaybolmamalıdır.
+
+## 8.5 Senkronizasyon garantileri
+
+At-least-once teslim yaklaşımını ve deduplication mekanizmasını değerlendir.
+
+Exactly-once teslimatın ağ sistemlerinde neden doğrudan garanti edilemeyeceğini açıkla.
+
+Uygulama seviyesinde aynı mesajın yalnızca bir kez işlenmesini sağla.
+
+---
+
+# BÖLÜM 9 — FIREBASE VE BACKEND MİMARİSİ
+
+Backend'i yalnızca Flutter tarafına bırakma.
+
+Gerekliyse ayrı backend geliştir.
+
+Firebase seçeneklerini değerlendir:
+
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase Realtime Database.
+- Firebase Cloud Messaging.
+- Firebase App Check.
+- Cloud Functions.
+- Firebase Emulator Suite.
+
+Bunları zorunlu olarak birlikte kullanma.
+
+En uygun ve az maliyetli mimariyi seç.
+
+## 9.1 Backend görevleri
+
+- Kullanıcı doğrulama.
+- Cihaz kaydı.
+- Pairing yönetimi.
+- Davet kontrolü.
+- Mesaj kuyruğu.
+- Şifreli zarf saklama.
+- Teslim onayı.
+- Cihaz iptali.
+- FCM token yönetimi.
+- Rate limiting.
+- Veri saklama politikası.
+
+## 9.2 Sunucu güvenliği
+
+- Özel şifreleme anahtarı sunucuda tutulmamalı.
+- Firebase Admin credentials uygulamaya gömülmemeli.
+- Kullanıcılar sadece kendi yetkili odalarına erişebilmeli.
+- Cihaz bazında yetkilendirme yapılmalı.
+- Yetkisiz istekler reddedilmeli.
+- Davet kodu brute force saldırıları sınırlandırılmalı.
+- Firestore Rules test edilmelidir.
+- App Check kullanılmalıdır.
+- Kimlik doğrulama ve App Check birbirinin yerine geçmemelidir.
+
+## 9.3 Firestore şeması
+
+Örnek yapı:
+
+users/{userId}
+users/{userId}/devices/{deviceId}
+
+pairings/{pairId}
+pairings/{pairId}/members/{deviceId}
+
+pairingInvitations/{invitationId}
+
+messageQueues/{deviceId}/messages/{msgId}
+
+syncMetadata/{deviceId}
+
+Bu yapı kesin değildir. Güvenli erişim, saklama, maliyet ve sorgu performansına göre tasarla.
+
+Sunucuya plaintext kişisel veriler koyma.
+
+## 9.4 Backend kodları
+
+Gerekli dosyaları üret:
+
+- Firebase yapılandırması.
+- Firestore Security Rules.
+- Firestore Indexes.
+- Cloud Functions.
+- FCM gönderim servisi.
+- Pairing endpoint/handler.
+- Message queue handler.
+- Device revocation handler.
+- Expiration cleanup.
+- Rate limiter.
+
+Backend kodunu Flutter kodundan ayrı tut.
+
+Backend için gerçek Node.js, TypeScript ve Firebase paketlerinin sürümlerini doğrula.
+
+## 9.5 Sunucu verisi saklama
+
+Mesajların saklanma süresini tanımla.
+
+Kullanıcı silme ve çift bağlantısını kaldırma durumlarını değerlendir.
+
+Süresi dolan mesajlar için temizleme mekanizması oluştur.
+
+Yedek, log ve analitik sistemlerinde hassas bilgi bırakma.
+
+---
+
+# BÖLÜM 10 — FCM VE ARKA PLAN SENKRONİZASYONU
+
+FCM'yi mesajların kendisi olarak değil, yeni veri bulunduğunu belirten bir tetikleyici olarak kullan.
+
+FCM payload içerisinde açık metin bulunmamalıdır.
+
+Örnek payload:
+
+{
+  "data": {
+    "event": "sync_available",
+    "opaqueReference": "non_sensitive_reference",
+    "protocolVersion": "1"
+  }
+}
+
+Gerçek payloadı seçilen mimariye göre oluştur.
+
+## 10.1 Arka plan davranışları
+
+- Uygulama açıkken senkronizasyon.
+- Uygulama arka plandayken senkronizasyon.
+- Uygulama kapalıyken bildirim.
+- Cihaz yeniden başladıktan sonra senkronizasyon.
+- FCM token yenileme.
+- Token silinmesi.
+- Ağın kesilmesi.
+- Pil tasarrufu.
+- Doze.
+- OEM arka plan kısıtlamaları.
+
+## 10.2 Kritik Android kısıtları
+
+FCM teslimatının kesin olmadığını açıkça belirt.
+
+Android'in force-stop davranışında uygulamanın otomatik yeniden çalıştırılmasının garanti edilemeyeceğini göz önünde bulundur.
+
+OEM pil optimizasyonlarının etkisini açıkla.
+
+WorkManager ile uygun arka plan senkronizasyonu kullan.
+
+Saniyelik kesin mesaj teslimi vaat etme.
+
+Foreground service'i yalnızca gerçekten gerekli olduğunda kullan.
+
+Gereksiz pil tüketimi oluşturma.
+
+## 10.3 Gerekli sınıflar
+
+- FcmService
+- FcmBackgroundHandler
+- FcmTokenRepository
+- PushPayloadParser
+- BackgroundSyncService
+- WorkManagerIntegration
+
+Gerçek Flutter ve Android API uyumunu doğrula.
+
+---
+
+# BÖLÜM 11 — CİHAZ GÜVENİ VE YETKİ İPTALİ
+
+Cihaz yönetim sistemi geliştir.
+
+Her cihaz için:
+
+- deviceId
+- deviceName
+- platform
+- publicKeyFingerprint
+- pairedAt
+- lastSeenAt
+- trustStatus
+- keyVersion
+- revokedAt
+
+bilgilerini yönet.
+
+Kullanıcı bir cihazı listeden kaldırabilmelidir.
+
+Cihaz kaldırıldığında:
+
+1. Yetki iptal edilmeli.
+2. Gelecek mesajlar reddedilmeli.
+3. İlgili oturum anahtarları yenilenmeli.
+4. Token erişimi iptal edilmeli.
+5. Bekleyen mesajların davranışı tanımlanmalı.
+6. Yerel veriler için güvenli silme politikası uygulanmalı.
+
+Önemli: Daha önce başka cihaza teslim edilen verilerin uzaktan kesin olarak silinemeyeceğini açıkla.
+
+Kayıp cihaz ve telefon değiştirme akışını geliştir.
+
+---
+
+# BÖLÜM 12 — SQLITE VERİTABANI VE MIGRASYON
+
+Mevcut SQLite altyapısını bozmadan genişlet.
+
+PRAGMA user_version kullan.
+
+Mevcut veritabanının sürümünü incele.
+
+Örnek sürüm planı:
+
+v1: Mevcut veritabanı.
+v2: Pairing ve device metadata.
+v3: Messaging metadata.
+v4: Outbox ve Inbox.
+v5: Sync state.
+v6: Key metadata.
+v7: Audit ve undo metadata.
+v8: İhtiyaç duyulan ek indeksler.
+
+Gerçek mevcut sürüm farklıysa planı buna göre güncelle.
+
+## 12.1 Mevcut tablolar
+
+- prayer_marks
+- streak_freezes
+- day_notes
+
+Bunların mevcut şemasını değiştirmeden önce incele.
+
+## 12.2 Yeni tablolar
+
+- paired_devices
+- pairing_requests
+- device_keys_metadata
+- message_metadata
+- outbox_messages
+- inbox_messages
+- processed_messages
+- sync_state
+- sync_events
+- action_history
+- backup_metadata
+
+Gerekenleri ekle, gerekmeyenleri oluşturma.
+
+## 12.3 Migration kuralları
+
+- Sıralı migrasyon.
+- Transactional migration.
+- Kullanıcı verisini koruma.
+- Idempotent migration.
+- Doğrulama.
+- Foreign key kontrolü.
+- İndeks kontrolü.
+- Bozuk şema kontrolü.
+- Rollback stratejisi.
+- Migration failure loglama.
+
+SQLite'ta ALTER TABLE işlemlerinin IF NOT EXISTS desteğini varsayma.
+
+Yeni sütun eklemeden önce PRAGMA table_info ile kontrol et.
+
+Yeni tablo ve indekslerde gerektiğinde IF NOT EXISTS kullan.
+
+## 12.4 SQL güvenliği
+
+- Parametreli sorgular kullan.
+- SQL injection engelle.
+- Foreign key kontrolünü doğrula.
+- Transaction kullan.
+- Büyük işlemleri batch yap.
+- Sorgu performansını analiz et.
+
+## 12.5 Migrasyon testleri
+
+- Eski sürümden yeni sürüme.
+- Boş veritabanı.
+- Dolu veritabanı.
+- Eksik sütun.
+- Tekrarlı migration.
+- Yarım kalan migration.
+- Bozuk veri.
+- Foreign key ihlali.
+- Uygulamanın migration sırasında kapanması.
+
+---
+
+# BÖLÜM 13 — YEREL VERİ GÜVENLİĞİ
+
+Sunucu şifrelemesi tek başına yeterli değildir.
+
+Yerel veritabanında da hassas verilerin güvenliğini değerlendir.
+
+Şunları analiz et:
+
+- SQLite düz metin saklama riski.
+- Şifreleme anahtarının saklanması.
+- Android yedekleme davranışı.
+- Root erişimi.
+- Debug logları.
+- Geçici dosyalar.
+- PDF export dosyaları.
+- Cache.
+- Clipboard.
+- Recent Apps.
+- Uygulama verilerinin dışa aktarılması.
+
+Gerekiyorsa SQLCipher veya hassas alan bazlı şifreleme seçeneklerini karşılaştır.
+
+SQLCipher kullanılacaksa gerçek Flutter paketini, native bağımlılıklarını, migration etkisini ve Android uyumluluğunu doğrula.
+
+Mevcut veritabanını şifreli hâle getirirken veri kaybetmeden geçiş planı hazırla.
+
+Yerel şifreleme, ekran koruması ve Keystore korumasının farklı güvenlik katmanları olduğunu açıkla.
+
+---
+
+# BÖLÜM 14 — P1: PIN, BİYOMETRİ, DECOY VE GİZLİLİK
+
+Mevcut sistemi geliştir.
+
+## 14.1 PIN sistemi
+
+- PIN oluşturma.
+- PIN değiştirme.
+- PIN doğrulama.
+- Deneme sınırı.
+- Gecikmeli yeniden deneme.
+- Güvenli saklama.
+- PIN sıfırlama prosedürü.
+
+PIN'i veritabanında açık metin tutma.
+
+## 14.2 Biyometrik sistem
+
+Mevcut local_auth altyapısını incele.
+
+Android biyometrik güvenlik seviyelerini kontrol et.
+
+Parmak izi veya cihaz kilidi doğrulamasını seçilen politikaya göre yönet.
+
+Biyometri başarısız olursa PIN fallback mekanizmasını kullan.
+
+## 14.3 Decoy Screen
+
+Mevcut sahte ekran sistemi korunmalıdır.
+
+Decoy açıldığında:
+
+- Mesaj ekranı gösterilmemeli.
+- Kişisel kaza istatistikleri gösterilmemeli.
+- Özel notlar gösterilmemeli.
+- Bildirim önizlemeleri maskelenmeli.
+- Hassas widget bilgileri gizlenmeli.
+- Uygulama içi arama ve son ekranlar hassas veri sızdırmamalı.
+
+## 14.4 FLAG_SECURE
+
+Android native tarafta FLAG_SECURE yönetimi kur.
+
+Gerekirse MethodChannel kullan.
+
+Mevcut MainActivity yapısını incelemeden ikinci bir MainActivity oluşturma.
+
+Şu durumları yönet:
+
+- Hassas ekran açık.
+- Uygulama kilitli.
+- Decoy aktif.
+- Uygulama arka plana gidiyor.
+- Uygulama tekrar açılıyor.
+
+Güvenlik varsayılanı kapalı riskli görüntüleme değil, hassas içerik için korumalı görünüm olmalıdır.
+
+## 14.5 Lifecycle kilidi
+
+WidgetsBindingObserver kullan.
+
+- onInactive
+- onHidden
+- onPaused
+- onResumed
+
+durumlarını uygun biçimde işle.
+
+Kilit zaman aşımı ayarlanabilmelidir.
+
+Uygulama yeniden açıldığında gizlilik durumu kontrol edilmelidir.
+
+Android ekran görüntüsü, kayıt ve recents korumasının teknik sınırlarını açıkla.
+
+---
+
+# BÖLÜM 15 — ŞİFRELİ YEDEKLEME VE GERİ YÜKLEME
+
+Mevcut mergeBackupJson metodunu koruyarak geliştir.
+
+JSON ve CSV dışa aktarma sistemini ele al.
+
+## 15.1 Yedekleme özellikleri
+
+- Şifreli JSON.
+- Şifreli CSV.
+- Parola koruması.
+- Veri bütünlüğü doğrulaması.
+- Dosya formatı sürümü.
+- Algoritma bilgisi.
+- Salt.
+- Nonce.
+- Şifreli payload.
+- Geri yükleme önizlemesi.
+- Duplicate kontrolü.
+- Çakışma çözümü.
+- Hatalı dosya reddi.
+
+## 15.2 KDF
+
+Argon2id ve PBKDF2 seçeneklerini karşılaştır.
+
+Cihaz performansı ve paket desteğini değerlendir.
+
+Salt rastgele ve güvenli oluşturulmalıdır.
+
+KDF parametreleri format içerisinde sürümlenmelidir.
+
+## 15.3 Şifreleme
+
+Authenticated encryption kullan.
+
+AES-256-GCM veya uygun ve doğrulanmış alternatifleri değerlendir.
+
+AEAD bütünlüğünü HMAC ile gereksiz yere tekrarlama.
+
+Ayrı bir HMAC gerekiyorsa anahtar ayrımını doğru yap.
+
+## 15.4 Restore
+
+Geri yükleme öncesinde:
+
+1. Dosya formatını doğrula.
+2. Parola doğrulamasını gerçekleştir.
+3. Şifreyi çöz.
+4. Bütünlüğü kontrol et.
+5. Veriyi parse et.
+6. Şema doğrulaması yap.
+7. Çakışmaları analiz et.
+8. Önizleme göster.
+9. Kullanıcı onayı al.
+10. Transaction ile uygula.
+
+Başarısız işlemde mevcut veriler değişmemelidir.
+
+Eski backup formatları için geriye uyumluluk sağla.
+
+---
+
+# BÖLÜM 16 — P2: KAZA NAMAZI HESAPLAMA MOTORU
+
+Mevcut KazaController'ı koru.
+
+İş kurallarını ayrı domain servislerine taşı.
+
+Önerilen sınıflar:
+
+- KazaController
+- KazaCalculationService
+- KazaRepository
+- KazaEntry
+- PrayerDebt
+- PrayerProgress
+- KazaTransaction
+- UndoLastActionUseCase
+- BulkPrayerDeductionUseCase
+
+## 16.1 Vakitler
+
+- Sabah.
+- Öğle.
+- İkindi.
+- Akşam.
+- Yatsı.
+- Vitir.
+
+## 16.2 Giriş sihirbazı
+
+Gelişmiş başlangıç sihirbazı oluştur.
+
+Kullanıcıya:
+
+- Başlangıç tarihi.
+- Bitiş tarihi.
+- Hesaplama yöntemi.
+- Vakit seçimi.
+- Seferilik bilgisi.
+- Mazeret günleri.
+- Başlangıç borcu.
+- Kayıtlı bitiş tarihi simülasyonu.
+
+seçeneklerini sun.
+
+Dini kuralların mezhep ve kişisel tercihlere göre farklılaşabileceğini göz önünde bulundur.
+
+Uygulama kesin fıkhi hüküm üretmemelidir.
+
+Kullanıcıya hesaplama varsayımlarını açıkça göster.
+
+## 16.3 Düşüm motoru
+
+Aşağıdaki işlemleri destekle:
+
+- Tek vakit düşümü.
+- Bir gün düşümü.
+- Son 7 gün.
+- Son 30 gün.
+- Çoklu vakit.
+- Toplu düşüm.
+- Çarpanlı düşüm.
+- Geri alma.
+
+## 16.4 Veri doğruluğu
+
+- Negatif değer oluşmamalı.
+- Fazla düşüm engellenmeli.
+- İşlemler iki defa uygulanmamalı.
+- Eşzamanlı değişiklikler kaybolmamalı.
+- Bütün toplu işlemler transaction içinde çalışmalı.
+- Geri alınan işlem tekrar uygulanabilmelidir.
+- Her işlem izlenebilir olmalıdır.
+
+---
+
+# BÖLÜM 17 — AKILLI KAZA TAKİP VE ANALİTİK
+
+StatsScreen oluştur.
+
+Kullanıcıya doğru, anlaşılır ve faydalı istatistikler sun.
+
+Gösterilecek veriler:
+
+- Toplam borç.
+- Tamamlanan kaza.
+- Kalan kaza.
+- Vakit bazlı dağılım.
+- Günlük ilerleme.
+- Haftalık ilerleme.
+- Aylık ilerleme.
+- Toplam tamamlanma yüzdesi.
+- Seri bilgisi.
+- Freeze kullanımı.
+- Son işlemler.
+- Günlük ortalama ilerleme.
+- Haftalık hedef.
+- Aylık hedef.
+- Tahmini bitiş tarihi.
+
+## 17.1 Pace hesaplaması
+
+Tahmini bitiş tarihini hesaplarken:
+
+- Kullanıcının geçmiş ilerlemesi.
+- Seçilen günlük hedef.
+- Son 7/30 günlük ortalama.
+- Henüz başlamamış hedefler.
+- Sıfır ilerleme durumu.
+
+dikkate alınmalıdır.
+
+Tahminin kesin tarih olmadığını kullanıcıya belirt.
+
+İmkânsız veya yanıltıcı sonuç üretme.
+
+---
+
+# BÖLÜM 18 — HEATMAP VE STREAK FREEZE
+
+Mevcut HeatmapCalendarCard korunmalıdır.
+
+Takvimde:
+
+- Tamamlanan günler.
+- Kısmi ilerleme.
+- Kayıt olmayan günler.
+- Hedef tamamlanan günler.
+- Kullanıcı notu bulunan günler.
+- Özel İslami günler.
+
+gösterilebilir.
+
+## 18.1 Streak
+
+Seri hesaplaması deterministik olmalıdır.
+
+Saat dilimi değişikliği seriyi yanlışlıkla bozmamalıdır.
+
+Tarihleri string karşılaştırarak hatalı sonuç oluşturma.
+
+## 18.2 Freeze
+
+- Freeze kazanımı.
+- Freeze kullanımı.
+- Freeze geçmişi.
+- Kullanılabilir miktar.
+- Geri alma.
+- Sınır kontrolü.
+- Çakışma yönetimi.
+
+Mevcut streak_freezes verileri korunmalıdır.
+
+---
+
+# BÖLÜM 19 — İSLAMİ TAKVİM VE ÖZEL GÜNLER
+
+IslamicCalendarService ve SpecialIslamicDay sistemini koru ve geliştir.
+
+Özel günler:
+
+- Ramazan başlangıcı.
+- Kadir Gecesi.
+- Ramazan Bayramı.
+- Kurban Bayramı.
+- Mevlid Kandili.
+- Regaip Kandili.
+- Miraç Kandili.
+- Berat Kandili.
+
+Hicri takvim yöntemleri arasındaki farklılıkları dikkate al.
+
+Kesin olmayan tarihleri kesinmiş gibi sunma.
+
+Kullanıcıya takvim yöntemi seçeneği sağlayabiliyorsan sun.
+
+Özel günlerde:
+
+- Not ekleme.
+- Hatırlatma.
+- Dua paylaşımı.
+- Günlük hedef.
+- Takvim işaretleme.
+- İsteğe bağlı eşleştirilmiş cihazla paylaşma.
+
+sağla.
+
+---
+
+# BÖLÜM 20 — DAY_NOTES VE KİŞİSEL NOT SİSTEMİ
+
+Mevcut day_notes tablosunu koru.
+
+Notlara etiket ekleme.
+
+Özellikler:
+
+- Not oluşturma.
+- Düzenleme.
+- Silme.
+- Arama.
+- Tarih filtresi.
+- Etiket.
+- Favori.
+- PDF'e ekleme tercihi.
+- Şifreli yedekleme.
+- İsteğe bağlı şifreli senkronizasyon.
+
+Kullanıcının notları varsayılan olarak yalnızca yerel cihazında bulunmalıdır.
+
+Bir notun başka cihazla paylaşılması için açık kullanıcı eylemi gereklidir.
+
+---
+
+# BÖLÜM 21 — PDF RAPORLAMA MOTORU
+
+Mevcut pdf paketini ve buildPortraitA4Pdf metodunu incele.
+
+Mevcut rapor sistemini bozmadan geliştir.
+
+PDF rapor içeriği:
+
+- Başlık.
+- Rapor oluşturma tarihi.
+- Seçilen tarih aralığı.
+- Tamamlanan kaza.
+- Kalan kaza.
+- Vakit bazlı tablo.
+- Günlük istatistik.
+- Aylık ilerleme.
+- Seri bilgisi.
+- Freeze bilgisi.
+- İlerleme grafikleri.
+- Kullanıcının seçtiği notlar.
+
+## 21.1 PDF kalitesi
+
+- A4 dikey.
+- Türkçe karakter desteği.
+- Font yönetimi.
+- Sayfa taşması kontrolü.
+- Otomatik sayfa sonu.
+- Tablo satırı bölünme yönetimi.
+- Grafik ölçeklendirme.
+- Uzun metin yönetimi.
+- Boş veri yönetimi.
+- Tarih formatı.
+
+PDF üretirken hassas verinin geçici dosyalarda kalmasını önleyecek stratejiyi değerlendir.
+
+Kullanıcının onayı olmadan raporu başka cihaza gönderme.
+
+---
+
+# BÖLÜM 22 — ANDROID ANA EKRAN WIDGET'I
+
+Android ana ekran widget'ı oluşturma olanağını araştır.
+
+Gösterebilecekleri:
+
+- Kalan kaza.
+- Bugünkü hedef.
+- Tamamlanan miktar.
+- Hızlı işlem kısayolu.
+
+Tek dokunuşla uygulamayı ilgili ekrana açabilmelidir.
+
+Kilitli veya decoy modunda özel veriyi göstermemelidir.
+
+Flutter tarafındaki gerçek Android widget entegrasyon gereksinimlerini açıkla.
+
+Native Kotlin AppWidgetProvider ve Flutter veri köprüsü gerekiyorsa tam dosyalarını oluştur.
+
+Widget güncelleme sıklığını Android kısıtlarına göre planla.
+
+---
+
+# BÖLÜM 23 — P1: BİLDİRİM VE HATIRLATMA MOTORU
+
+Mevcut flutter_local_notifications sistemini incele.
+
+Güvenilir ve merkezi bir notification service oluştur.
+
+Özellikler:
+
+- Günlük hatırlatma.
+- Kullanıcı hedefi hatırlatma.
+- Özel gün hatırlatması.
+- Mesaj bildirimi.
+- İlerleme bildirimi.
+- Sessiz saatler.
+- Bildirim kategorileri.
+- Bildirim kapatma.
+- Planlanmış bildirim listesi.
+- Toplu yeniden zamanlama.
+
+Gerekli sınıflar:
+
+- NotificationService
+- NotificationScheduler
+- NotificationPermissionService
+- NotificationPrivacyPolicy
+- NotificationPayloadParser
+
+## 23.1 Android izinleri
+
+Android 13+ POST_NOTIFICATIONS.
+
+Android 12+ exact alarm kısıtları.
+
+Gerekli durumlarda SCHEDULE_EXACT_ALARM veya diğer uygun mekanizmaları değerlendir.
+
+USE_EXACT_ALARM iznini yalnızca Google Play politikası ve gerçek uygulama kullanım amacı izin veriyorsa kullan.
+
+İzinlerin bütün Android sürümlerindeki etkisini açıkla.
+
+## 23.2 Timezone
+
+timezone başlatma işlemini uygulama bootstrap aşamasına yerleştir.
+
+initializeTimeZones() kullanımı mevcut paket sürümüyle doğrulanmalıdır.
+
+Europe/Istanbul hatasını ele al.
+
+Yerel saat dilimini doğru algıla.
+
+Timezone bilgisini güvenilir şekilde edin.
+
+Yerel timezone algılanamazsa güvenli fallback kullan.
+
+UTC ve yerel saat ayrımını yap.
+
+DST ve saat dilimi değişikliklerini ele al.
+
+Gece yarısı sınırlarında yanlış bildirim oluşmasını engelle.
+
+## 23.3 Reschedule
+
+Deterministik rescheduleAll() metodu oluştur.
+
+Uygulama yeniden başladığında bildirimlerin tekrar planlanmasını sağla.
+
+Aynı bildirim birden fazla kez oluşturulmamalıdır.
+
+---
+
+# BÖLÜM 24 — ZAMAN VE TARİH MİMARİSİ
+
+Uygulamadaki bütün tarih işlemleri için merkezi bir sistem geliştir.
+
+Şunları birbirinden ayır:
+
+- UTC timestamp.
+- Yerel tarih.
+- Yerel saat.
+- Takvim tarihi.
+- Hicri tarih.
+- İşlem zamanı.
+- Kullanıcının seçtiği tarih.
+
+DateTime dönüşümlerini rastgele ekranlara dağıtma.
+
+Clock abstraction kullanarak tarih hesaplamalarını test edilebilir yap.
+
+Saatin ileri veya geri alınması durumunu değerlendir.
+
+Server timestamp ile client timestamp farklarını yönet.
+
+Kullanıcıya geçmiş tarihli işlemleri ve saat kaymasını yanlış sonuç üretmeden göster.
+
+---
+
+# BÖLÜM 25 — P2: PROFESYONEL MESAJLAŞMA ARAYÜZÜ
+
+Yeni ekranlar:
+
+PairingScreen
+PairingScannerScreen
+DevicesScreen
+ChatScreen
+MessageDetailScreen
+SyncSettingsScreen
+PrivacySettingsScreen
+
+ChatScreen:
+
+- Mesaj balonları.
+- Gönderim zamanı.
+- Teslim durumu.
+- Okundu durumu.
+- Çevrimdışı durumu.
+- Yeniden gönderme.
+- Mesaj silme.
+- Emoji tepkileri.
+- Gün ayraçları.
+- Şifreleme durumu.
+- Bağlantı bilgisi.
+
+## 25.1 Paylaşım seçenekleri
+
+Kullanıcı şu paylaşımları ayrı ayrı kontrol edebilmelidir:
+
+- Dua.
+- Teşvik notu.
+- Kandil/Bayram mesajı.
+- Günlük ilerleme.
+- Haftalık özet.
+- Aylık özet.
+- Vakit bazlı ilerleme.
+- Genel kalan kaza özeti.
+
+Varsayılan olarak kişisel ilerleme otomatik paylaşılmamalıdır.
+
+Paylaşım öncesinde neyin paylaşılacağını göster.
+
+---
+
+# BÖLÜM 26 — TASARIM SİSTEMİ VE UX/UI
+
+Mevcut arayüzün tasarım dilini incele.
+
+Mevcut tasarımı gereksiz yere değiştirme.
+
+Modern, sade, profesyonel ve erişilebilir bir tasarım sistemi oluştur.
+
+## 26.1 Tasarım ilkeleri
+
+- Minimalist.
+- Okunaklı.
+- Tutarlı.
+- Responsive.
+- Erişilebilir.
+- Düşük görsel karmaşa.
+- Uygun kontrast.
+- Kolay navigasyon.
+- Büyük dokunma alanları.
+
+## 26.2 Tema
+
+- Light Mode.
+- Dark Mode.
+- System Mode.
+
+Renkler merkezi ThemeData veya mevcut tasarım sistemi üzerinden yönetilmelidir.
+
+## 26.3 Bileşen sistemi
+
+Gereksiz tekrar eden widget üretme.
+
+Yeniden kullanılabilir:
+
+- PrimaryButton.
+- SecondaryButton.
+- AppCard.
+- StatCard.
+- EmptyState.
+- ErrorState.
+- LoadingState.
+- ConfirmationDialog.
+- PrivacyBadge.
+- SyncStatusIndicator.
+- MessageBubble.
+- PrayerProgressCard.
+
+bileşenlerini mevcut tasarıma göre oluştur.
+
+## 26.4 Erişilebilirlik
+
+- Semantics.
+- Ekran okuyucu uyumu.
+- Büyük yazı.
+- Kontrast.
+- Klavye ve odak yönetimi.
+- Anlaşılır hata mesajları.
+
+desteklenmelidir.
+
+---
+
+# BÖLÜM 27 — TÜRKÇE VE İNGİLİZCE YERELLEŞTİRME
+
+ARB tabanlı localization oluştur.
+
+TR ve EN dilleri desteklenmelidir.
+
+Bütün kullanıcı arayüzü metinleri localization dosyalarından gelmelidir.
+
+Kod içerisinde rastgele Türkçe metin bulundurma.
+
+Tarih, saat ve sayı formatlarını locale üzerinden yönet.
+
+Plural ve çoğul kurallarını destekle.
+
+Eksik çeviri kontrolü oluştur.
+
+İleride yeni dillerin eklenebilmesini sağla.
+
+---
+
+# BÖLÜM 28 — HATA YÖNETİMİ VE RESULT SİSTEMİ
+
+Merkezi Failure ve Result<T> mimarisi geliştir.
+
+Örnek:
+
+DatabaseFailure
+MigrationFailure
+NetworkFailure
+EncryptionFailure
+DecryptionFailure
+InvalidKeyFailure
+PairingFailure
+AuthenticationFailure
+DeviceRevokedFailure
+SyncFailure
+OutboxFailure
+BackupIntegrityFailure
+NotificationFailure
+PermissionFailure
+ValidationFailure
+UnknownFailure
+
+Hatalar kullanıcıya anlaşılır biçimde gösterilmelidir.
+
+Teknik ayrıntılar kullanıcıya açık şekilde gösterilmemelidir.
+
+Hata sınıfları test edilebilir olmalıdır.
+
+Beklenmeyen hata uygulamanın çökmesine yol açmamalıdır.
+
+Ancak kritik veri bütünlüğü hataları sessizce yutulmamalıdır.
+
+---
+
+# BÖLÜM 29 — LOGGING, ANALYTICS VE GİZLİLİK
+
+Merkezi logging sistemi oluştur.
+
+Log seviyeleri:
+
+DEBUG
+INFO
+WARNING
+ERROR
+CRITICAL
+
+Üretim sürümünde hassas debug verileri bulunmamalıdır.
+
+Kesinlikle loglanmaması gerekenler:
+
+- Açık mesaj metni.
+- Dua içeriği.
+- PIN.
+- Şifre.
+- Private key.
+- Session key.
+- Backup parolası.
+- Kişisel not.
+- Hassas hesaplama verileri.
+
+Analytics gerekiyorsa isteğe bağlı ve veri minimizasyonu ilkesiyle çalışmalıdır.
+
+Hassas kullanıcı davranışlarını izinsiz takip etme.
+
+Crash raporlamada hassas veri filtrele.
+
+---
+
+# BÖLÜM 30 — GÜVENLİK TEHDİT MODELİ
+
+Uygulama için gerçek bir Threat Model oluştur.
+
+Aşağıdaki riskleri değerlendir:
+
+1. Man-in-the-middle.
+2. Replay attack.
+3. Nonce reuse.
+4. Unauthorized pairing.
+5. Pairing brute force.
+6. Device theft.
+7. Rooted device.
+8. Database extraction.
+9. Backup tampering.
+10. FCM token theft.
+11. Firebase unauthorized access.
+12. Key compromise.
+13. Malicious application.
+14. Clock manipulation.
+15. Message duplication.
+16. Outbox tampering.
+17. Account takeover.
+18. Session expiration.
+19. Device revocation failure.
+20. Log leakage.
+
+Her tehdit için:
+
+- Risk tanımı.
+- Saldırı senaryosu.
+- Etkilenen modül.
+- Olasılık.
+- Etki.
+- Önleme.
+- Tespit.
+- Kurtarma.
+- Otomatik test.
+
+oluştur.
+
+Root edilmiş cihazlarda uygulamanın sağlayabileceği güvenlik garantilerinin sınırlı olduğunu açıkla.
+
+---
+
+# BÖLÜM 31 — PERFORMANS VE KAYNAK OPTİMİZASYONU
+
+Uygulama düşük ve orta seviye Android cihazlarda da düzgün çalışmalıdır.
+
+Kontrol et:
+
+- CPU kullanımı.
+- RAM.
+- SQLite sorgu sayısı.
+- Widget rebuild.
+- Gereksiz state değişimi.
+- Büyük liste performansı.
+- PDF oluşturma süresi.
+- Şifreleme maliyeti.
+- Pil tüketimi.
+- Background execution.
+- Firebase read/write.
+- FCM trafiği.
+- Cache büyüklüğü.
+
+Mesaj listesinde pagination kullan.
+
+Gereksiz gerçek zamanlı listener açma.
+
+Database indekslerini sorgu ihtiyaçlarına göre oluştur.
+
+Ağ bağlantısı yokken gereksiz tekrar deneme yapma.
+
+---
+
+# BÖLÜM 32 — FIREBASE MALİYET VE ÖLÇEKLENEBİLİRLİK
+
+Firebase kullanım maliyetini değerlendir.
+
+Aşağıdaki başlıklarda analiz sun:
+
+- Firestore Reads.
+- Firestore Writes.
+- Storage.
+- Cloud Functions.
+- FCM.
+- Ağ trafiği.
+- Listener maliyeti.
+- Mesaj sayısı.
+- Mesajların saklanma süresi.
+
+Örnek kullanıcı sayıları üzerinden maliyet senaryoları hazırla.
+
+Fiyatları güncel resmî kaynaklardan doğrula.
+
+Fiyat uydurma.
+
+Gereksiz veritabanı sorgularını azalt.
+
+Kullanıcı sayısı arttığında darboğaz oluşturabilecek noktaları açıkla.
+
+---
+
+# BÖLÜM 33 — OTOMATİK TEST MİMARİSİ
+
+Testler modül bazlı olmalıdır.
+
+## 33.1 Unit tests
+
+- KazaCalculationService.
+- PairingService.
+- E2eeCipherService.
+- DeviceIdentityService.
+- Message serialization.
+- Message ordering.
+- Outbox retry.
+- Idempotency.
+- RetryPolicy.
+- UndoLastAction.
+- Backup encryption.
+- Backup validation.
+- Timezone.
+- Date calculation.
+- Streak calculation.
+- Freeze calculation.
+
+## 33.2 Database tests
+
+- İlk veritabanı oluşturma.
+- Migration.
+- Rollback stratejisi.
+- Dolu veritabanı güncellemesi.
+- Duplicate kayıt.
+- Transaction.
+- Foreign key.
+- Unique constraint.
+- Bozuk DB.
+- Restore.
+- Backup merge.
+
+## 33.3 Security tests
+
+- Wrong key.
+- Wrong nonce.
+- Invalid signature.
+- Tampered message.
+- Replay.
+- Duplicate.
+- Expired pairing.
+- Revoked device.
+- Unauthorized access.
+- Backup tampering.
+- Local key loss.
+- No plaintext logging.
+
+## 33.4 Integration tests
+
+- Cihaz eşleştirme.
+- Mesaj gönderme.
+- Mesaj alma.
+- Offline.
+- Online recovery.
+- FCM.
+- Token refresh.
+- Device removal.
+- Key rotation.
+- Backup.
+- Restore.
+- Lock.
+- Decoy.
+- Notification.
+
+## 33.5 Widget tests
+
+- Ana ekran.
+- İstatistik kartları.
+- Mesajlaşma.
+- Eşleştirme.
+- Gizlilik.
+- Boş durum.
+- Hata durumu.
+- Loading durumu.
+- Accessibility.
+
+---
+
+# BÖLÜM 34 — İKİ FİZİKSEL ANDROID CİHAZ QA
+
+Gerçek cihazlarla test zorunludur.
+
+Örnek test cihazları:
+
+Cihaz A:
+Android 13 veya üzeri.
+
+Cihaz B:
+Farklı üretici, farklı Android sürümü.
+
+Mümkünse Xiaomi, Samsung ve diğer OEM cihazlarında test yap.
+
+### Senaryolar
+
+[ ] İlk kurulum.
+[ ] Cihaz A'da kimlik oluşturma.
+[ ] Cihaz B'de kimlik oluşturma.
+[ ] QR eşleştirme.
+[ ] Kod eşleştirme.
+[ ] Anahtar doğrulama.
+[ ] Online mesaj.
+[ ] Offline mesaj.
+[ ] Offline mesajın tekrar gönderilmesi.
+[ ] Uygulama kapalıyken FCM.
+[ ] Uygulama zorla durdurulduğunda davranış.
+[ ] Telefon yeniden başlatılması.
+[ ] Kilitli ekran.
+[ ] Decoy.
+[ ] Recent Apps.
+[ ] Bildirim içeriği.
+[ ] Pil tasarrufu.
+[ ] Doze.
+[ ] Network değişimi.
+[ ] Wi-Fi'dan mobil veriye geçiş.
+[ ] Uçak modu.
+[ ] Aynı mesajın tekrar gelmesi.
+[ ] Saatin değiştirilmesi.
+[ ] Cihazın eşleşmeden çıkarılması.
+[ ] Cihazın yeniden eşleştirilmesi.
+[ ] Anahtar kaybı.
+[ ] Backup export.
+[ ] Backup restore.
+[ ] Uygulama kaldırma.
+[ ] Uygulama yeniden kurma.
+
+Sonuçları PASS / FAIL / BLOCKED olarak raporla.
+
+Gerçek cihazda çalıştırılmayan bir senaryoyu PASS olarak işaretleme.
+
+---
+
+# BÖLÜM 35 — ANDROID MANIFEST VE PLATFORM ENTEGRASYONU
+
+Mevcut AndroidManifest.xml dosyasını incele.
+
+Gerekli izinleri gerçek kullanım ihtiyaçlarına göre ekle.
+
+Değerlendirilecek izinler:
+
+INTERNET
+ACCESS_NETWORK_STATE
+POST_NOTIFICATIONS
+RECEIVE_BOOT_COMPLETED
+SCHEDULE_EXACT_ALARM
+USE_EXACT_ALARM
+WAKE_LOCK
+
+Bunların tamamını otomatik ekleme.
+
+Her izin için:
+
+- Gereklilik.
+- Android sürümü.
+- Kullanıcı etkisi.
+- Play Store politikası.
+- Güvenlik riski.
+
+açıkla.
+
+minSdk, targetSdk, compileSdk, Gradle ve Kotlin sürümlerini birlikte değerlendir.
+
+Gereksiz foreground service izni ekleme.
+
+Kullanılmayan izinleri kaldır.
+
+---
+
+# BÖLÜM 36 — GOOGLE PLAY PRODUCTION HAZIRLIĞI
+
+Uygulamayı mağazaya hazırla.
+
+Kontrol edilecekler:
+
+- ApplicationId.
+- Version.
+- Build number.
+- Release build.
+- App signing.
+- R8 / ProGuard.
+- AndroidManifest.
+- Network Security Config.
+- Backup policy.
+- Debug logları.
+- Crash reporting.
+- Privacy Policy.
+- Data Safety formu.
+- İzin gerekçeleri.
+- App icon.
+- Splash screen.
+- Ekran görüntüleri.
+- Mağaza açıklaması.
+- Uygulama kategorisi.
+- Target API gereksinimleri.
+
+Google Play kurallarını yayından önce resmî kaynaklardan güncel olarak doğrula.
+
+E2EE özelliğinin uygulama içindeki kullanımını ve kullanıcıya sunulan güvenlik açıklamalarını hazırla.
+
+---
+
+# BÖLÜM 37 — DEVOPS VE RELEASE OTOMASYONU
+
+Projenin tekrarlanabilir biçimde derlenmesini sağla.
+
+Gerekli komutları belirle:
+
+flutter pub get
+dart format .
+flutter analyze
+flutter test
+flutter test --coverage
+flutter build apk --release
+flutter build appbundle --release
+
+Komutların gerçek projede çalıştığını doğrula.
+
+CI/CD için GitHub Actions veya mevcut ortama uygun sistem öner.
+
+CI aşamaları:
+
+1. Dependency resolution.
+2. Formatting.
+3. Static analysis.
+4. Unit tests.
+5. Widget tests.
+6. Integration tests.
+7. Security checks.
+8. Release build.
+
+Secret değerlerini repository içerisine koyma.
+
+Firebase service account ve diğer özel bilgileri güvenli CI secret sistemiyle yönet.
+
+Release öncesi otomatik kontrol oluştur.
+
+---
+
+# BÖLÜM 38 — BACKEND VE MOBİL SÜRÜM UYUMLULUĞU
+
+Uygulama ve backend sürümleri arasında protokol uyumluluğu sağla.
+
+Şunları sürümle:
+
+- Database schema.
+- Message protocol.
+- Encryption envelope.
+- Backup format.
+- API.
+- Device key version.
+- Pairing protocol.
+
+Eski uygulamaların yeni sunucuyla iletişiminde davranışı tanımla.
+
+Desteklenmeyen protokol sürümlerini güvenli şekilde reddet.
+
+Mesaj protokolü güncellendiğinde veri kaybetme.
+
+Gerekli olduğunda geriye dönük uyumluluk sağla.
+
+---
+
+# BÖLÜM 39 — KRİTİK EDGE CASE LİSTESİ
+
+Bütün modüllerde aşağıdaki durumları değerlendir:
+
+- Kullanıcının uygulamayı aniden kapatması.
+- Telefonun bataryasının bitmesi.
+- Cihazın yeniden başlatılması.
+- Ağın yarıda kesilmesi.
+- Firebase servisinin geçici olarak çalışmaması.
+- Saat diliminin değiştirilmesi.
+- Tarihin elle değiştirilmesi.
+- Veritabanının bozulması.
+- Secure Storage verisinin kaybolması.
+- Eski backup formatı.
+- Eksik anahtar.
+- Süresi geçmiş pairing.
+- Tekrar kullanılan mesaj ID'si.
+- Aynı anda iki işlem.
+- Mesajın iki kez teslim edilmesi.
+- Cihazın kaldırılması.
+- Token'ın geçersizleşmesi.
+- Bildirim izninin kaldırılması.
+- Uygulama güncellemesi.
+- Uygulama yeniden yüklenmesi.
+- Root erişimi.
+- OEM pil kısıtlaması.
+- Düşük depolama.
+- Çok büyük not veya mesaj.
+- Yanlış JSON.
+- Yanlış tarih.
+- Negatif kaza miktarı.
+- Eksik migration.
+
+Her durum için güvenli varsayılan davranışı belirle.
+
+---
+
+# BÖLÜM 40 — ZORUNLU SINIF VE DOSYA LİSTESİ
+
+Aşağıdaki isimleri mevcut yapıya uygun biçimde kullan veya daha iyi alternatifleri gerekçelendir.
+
+## Core
+
+- AppBootstrap
+- AppLogger
+- AppError
+- Failure
+- Result
+- Clock
+- TimezoneService
+- ConnectivityService
+- PermissionManager
+- PrivacyGuard
+- SecureStorageService
+
+## Crypto
+
+- E2eeCipherService
+- DeviceIdentityService
+- DeviceKeyRepository
+- KeyRotationService
+- EnvelopeSerializer
+- MessageAuthenticator
+- ReplayProtectionService
+
+## Pairing
+
+- PairingService
+- PairingRepository
+- PairingController
+- InvitationService
+- DeviceTrustService
+- DeviceRevocationService
+
+## Messaging
+
+- MessagingTransport
+- MessagingRepository
+- MessageEntity
+- MessageFactory
+- MessageValidator
+- InboxRepository
+- OutboxRepository
+- OutboxWorker
+- MessageAcknowledgementService
+
+## Firebase
+
+- FirebaseMessagingTransport
+- FcmService
+- FcmBackgroundHandler
+- FcmTokenRepository
+- FirebasePairingDataSource
+- FirebaseMessageDataSource
+
+## Database
+
+- AppDatabase
+- DatabaseMigrationManager
+- DatabaseBackupService
+- PrayerDao
+- MessageDao
+- PairingDao
+- OutboxDao
+
+## Kaza
+
+- KazaController
+- KazaCalculationService
+- KazaRepository
+- BulkDeductionService
+- UndoService
+- StatisticsService
+
+## Privacy
+
+- AppLockService
+- BiometricService
+- PinService
+- DecoyService
+- SecureWindowService
+- NotificationPrivacyPolicy
+
+## Backup
+
+- BackupService
+- BackupEncryptionService
+- BackupValidationService
+- BackupRestoreService
+- BackupMergeService
+
+## Notifications
+
+- NotificationService
+- NotificationScheduler
+- NotificationPermissionService
+- NotificationRescheduler
+
+Bu sınıfları yalnızca gerçekten ihtiyaç varsa üret. Tekrarlanan sorumluluk yaratma.
+
+---
+
+# BÖLÜM 41 — HER MODÜL İÇİN ZORUNLU TESLİM FORMATI
+
+Her modülü aşağıdaki sırayla teslim et.
+
+### 1. Modül adı
+Örnek: E2eeCipherService.
+
+### 2. Dosya yolu
+Örnek:
+lib/core/crypto/e2ee_cipher_service.dart
+
+### 3. Amaç
+Modülün görevi.
+
+### 4. Mimari
+Hangi katmana ait olduğu.
+
+### 5. Bağımlılıklar
+Gerçek paketler ve sürümler.
+
+### 6. Tam kod
+Eksiksiz kaynak kod.
+
+### 7. Entegrasyon
+Mevcut dosyalarla nasıl birleşeceği.
+
+### 8. Veritabanı
+Gerekli SQL ve migrasyon.
+
+### 9. Hata yönetimi
+Failure / Result türleri.
+
+### 10. Testler
+Çalıştırılabilir testler.
+
+### 11. Güvenlik
+Tehditler ve önlemler.
+
+### 12. Doğrulama
+Gerçekte çalıştırılan komut ve sonuç.
+
+### 13. Değiştirilen dosyalar
+Dosya bazında açıklama.
+
+---
+
+# BÖLÜM 42 — İLK YANITTA ZORUNLU ÇALIŞMA PLANI
+
+Projeyi incelemeye başla.
+
+İlk yanıtta yalnızca genel tavsiye vermekle yetinme.
+
+Öncelik sırası:
+
+1. Mevcut proje analizi.
+2. Gerçek klasör ağacı.
+3. Bağımlılık analizi.
+4. Android sürüm analizi.
+5. SQLite mevcut şeması.
+6. Mimari ve migrasyon planı.
+7. E2EE protokol seçimi.
+8. Pairing mimarisi.
+9. MessagingTransport mimarisi.
+10. Outbox/Inbox mimarisi.
+11. Firebase backend mimarisi.
+12. Privacy ve Decoy entegrasyonu.
+13. Timezone ve bildirim düzeltmesi.
+14. Çalışan çekirdek kodlar.
+15. Birim testleri.
+16. İki cihazlı test planı.
+
+İlk teslimde özellikle şu çekirdek modüllere öncelik ver:
+
+- PairingService.
+- DeviceIdentityService.
+- E2eeCipherService.
+- EnvelopeSerializer.
+- OutboxRepository.
+- MessagingRepository.
+- MessagingTransport.
+- FcmBackgroundHandler.
+- PrivacyGuard.
+- SecureWindowService.
+- TimezoneService.
+- KazaController entegrasyonu.
+
+Kodların uzun olması nedeniyle eksik kod üretmek yerine çalışır modüllere öncelik ver.
+
+Tek yanıt sınırı nedeniyle her şeyi gerçekten tamamlamak mümkün değilse tamamlanmış gibi davranma. Tamamlananları, kalanları ve bir sonraki dosyaları açıkça belirt.
+
+Mevcut proje bilgisi eksikse `[VARSAYIM]` etiketi kullan.
+
+---
+
+# BÖLÜM 43 — SON KABUL KRİTERLERİ
+
+Proje tamamlandı sayılmadan önce aşağıdaki şartlar doğrulanmalıdır.
+
+## Mevcut sistem
+
+[ ] Mevcut veriler korunuyor.
+
+[ ] Eski özellikler çalışıyor.
+
+[ ] SQLite migrasyonları başarılı.
+
+[ ] JSON yedekleme uyumlu.
+
+[ ] PDF üretimi çalışıyor.
+
+[ ] Heatmap çalışıyor.
+
+[ ] Streak Freeze çalışıyor.
+
+## E2EE ve cihazlar
+
+[ ] İki cihaz eşleşebiliyor.
+
+[ ] QR ve davet kodu çalışıyor.
+
+[ ] Açık anahtarlar doğrulanıyor.
+
+[ ] Özel anahtarlar cihazda korunuyor.
+
+[ ] Mesajlar gerçekten E2EE.
+
+[ ] Sunucu plaintext göremiyor.
+
+[ ] Replay engelleniyor.
+
+[ ] Anahtar yenileme çalışıyor.
+
+[ ] Cihaz iptali çalışıyor.
+
+## Mesajlaşma
+
+[ ] Online mesajlaşma.
+
+[ ] Offline mesajlaşma.
+
+[ ] Outbox.
+
+[ ] Inbox.
+
+[ ] Retry.
+
+[ ] Idempotency.
+
+[ ] Teslim durumu.
+
+[ ] Okundu durumu.
+
+[ ] Mesaj silme.
+
+[ ] Mesaj geri alma.
+
+## Güvenlik
+
+[ ] PIN.
+
+[ ] Biyometri.
+
+[ ] Decoy.
+
+[ ] FLAG_SECURE.
+
+[ ] Notification masking.
+
+[ ] Recent Apps koruması.
+
+[ ] Şifreli yedekleme.
+
+[ ] Backup integrity.
+
+[ ] Hassas log kontrolü.
+
+## Android
+
+[ ] Android 13+ bildirim izinleri.
+
+[ ] Android 12+ alarm davranışı.
+
+[ ] WorkManager.
+
+[ ] FCM.
+
+[ ] OEM pil kısıtları.
+
+[ ] Yeniden başlatma.
+
+## Kaza modülü
+
+[ ] Vakit bazlı hesaplama.
+
+[ ] Toplu düşüm.
+
+[ ] Fazla düşüm kontrolü.
+
+[ ] Undo.
+
+[ ] İstatistikler.
+
+[ ] PDF.
+
+[ ] Takvim.
+
+[ ] Özel günler.
+
+## Kalite
+
+[ ] Flutter analyze başarılı.
+
+[ ] Unit testler başarılı.
+
+[ ] Widget testler başarılı.
+
+[ ] Integration testler başarılı.
+
+[ ] Kritik security testler başarılı.
+
+[ ] Android release build başarılı.
+
+[ ] Google Play gereklilikleri kontrol edilmiş.
+
+---
+
+# BÖLÜM 44 — SON RAPOR
+
+Bütün aşamaların sonunda aşağıdaki raporu oluştur:
+
+## 1. Genel durum
+Projenin mevcut teknik durumu.
+
+## 2. Tamamlanan modüller
+Gerçekten çalışan özellikler.
+
+## 3. Yeni dosyalar
+Eklenen bütün dosyalar.
+
+## 4. Değiştirilen dosyalar
+Önceki ve sonraki durum.
+
+## 5. Kaldırılan bağımlılıklar
+Neden kaldırıldığı.
+
+## 6. Yeni bağımlılıklar
+Paket ve sürümleri.
+
+## 7. Veritabanı
+Eski ve yeni şema.
+
+## 8. Güvenlik
+Uygulanan korumalar.
+
+## 9. E2EE
+Protokol, anahtar yönetimi ve test sonuçları.
+
+## 10. Firebase
+Backend ve erişim kuralları.
+
+## 11. Testler
+PASS / FAIL / BLOCKED.
+
+## 12. Performans
+Bellek, pil ve ağ değerlendirmesi.
+
+## 13. Eksikler
+Gerçekten tamamlanmayan bölümler.
+
+## 14. Yayın durumu
+Production Ready / Not Ready.
+
+## 15. Sonraki adımlar
+Önceliklendirilmiş geliştirme listesi.
+
+---
+
+# BÖLÜM 45 — YAPAY ZEKÂ İÇİN SON TALİMATLAR
+
+Bu proje üzerinde çalışırken aşağıdaki kuralları her zaman uygula:
+
+1. Önce mevcut projeyi tanı, sonra kod yaz.
+2. Dosyaları incelemeden içeriğini tahmin etme.
+3. Mevcut işlevleri koru.
+4. Kullanıcı verilerini korumayı en yüksek öncelik yap.
+5. Güvenlik iddialarını kanıtlamadan kullanma.
+6. E2EE protokolünü kendin uydurma.
+7. Doğrulanmamış paket kullanma.
+8. Güncel teknik belgeleri kontrol et.
+9. SQL migrasyonlarını test et.
+10. Bütün ağ isteklerini hata yönetimiyle yaz.
+11. Offline sistemde veri kaybını önle.
+12. FCM teslimini garanti olarak gösterme.
+13. Anahtarları sunucuya gönderme.
+14. Açık mesajları loglama.
+15. Kullanıcı onayı olmadan kişisel veri paylaşma.
+16. Mevcut PIN ve Decoy sistemini koru.
+17. Hassas bildirim içeriğini gizle.
+18. Her modüle test ekle.
+19. Kullanmadığın paketleri ekleme.
+20. Tamamlanmayan işi tamamlanmış gösterme.
+
+Bir tasarım kararından emin değilsen seçenekleri, avantajları, dezavantajları ve güvenlik etkilerini karşılaştır.
+
+Teknik bir varsayım yaptıysan `[VARSAYIM]` olarak belirt.
+
+Bir API veya paket doğrulanamıyorsa kullanma.
+
+Bir özelliğin Android tarafından garanti edilemediği durumlarda kullanıcıya gerçek sınırları açıkla.
+
+Kullanıcıdan gereksiz yere tekrar bilgi isteme. Güvenli ve makul varsayımlarla ilerle.
+
+**NİHAİ HEDEF:**
+
+Kaza Namazı Takip'i güvenli, modern, çevrimdışı çalışabilen, iki Android cihaz arasında gerçek uçtan uca şifreli iletişim sağlayan, profesyonel istatistik ve takip özellikleri sunan, veri bütünlüğünü koruyan ve uzun süre geliştirilebilir bir mobil yazılım ekosistemine dönüştür.
+
+Bu yalnızca yeni ekranlar ekleme çalışması değildir.
+
+Bu çalışma; mevcut uygulamanın korunması, mimarisinin güçlendirilmesi, güvenli iletişim altyapısının kurulması, kullanıcı deneyiminin geliştirilmesi ve gerçek üretim standartlarına ulaşmasıdır.
+
+**Şimdi projeyi incele, teknik gerçekleri belirle, mimariyi oluştur ve geliştirmeye başla.**

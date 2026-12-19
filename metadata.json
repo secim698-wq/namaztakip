@@ -1,0 +1,6 @@
+{
+  "name": "Kaza Namazı Takip",
+  "description": "Çevrimdışı öncelikli, gizlilik odaklı Kaza Namazı Takip Android (Flutter) mimari ekosistemi ve etkileşimli önizleme uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
