@@ -21,9 +21,26 @@ service cloud.firestore {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId)
           && !('privateKey' in request.resource.data)
+          && !('secretKey' in request.resource.data)
           && !('x25519Seed' in request.resource.data)
-          && !('ed25519Seed' in request.resource.data);
+          && !('ed25519Seed' in request.resource.data)
+          && !('x25519Private' in request.resource.data)
+          && !('ed25519Private' in request.resource.data);
       }
+    }
+
+    match /usernames/{username} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && username.matches('^[a-z0-9._-]{3,32}$')
+        && !('email' in request.resource.data)
+        && !('privateKey' in request.resource.data)
+        && !('secretKey' in request.resource.data);
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
     match /pairings/{pairId} {
@@ -47,7 +64,9 @@ service cloud.firestore {
         && request.resource.data.protocolVersion == 1
         && !('plaintext' in request.resource.data)
         && !('messageType' in request.resource.data)
-        && !('body' in request.resource.data);
+        && !('body' in request.resource.data)
+        && !('privateKey' in request.resource.data)
+        && !('secretKey' in request.resource.data);
       allow update: if false;
     }
   }

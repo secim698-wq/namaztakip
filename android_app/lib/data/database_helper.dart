@@ -11,7 +11,7 @@ class DatabaseHelper implements KazaRepository {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 5;
+  static const int _dbVersion = 6;
 
   Database? _database;
 
@@ -24,6 +24,11 @@ class DatabaseHelper implements KazaRepository {
       version: _dbVersion,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
+        try {
+          await db.rawQuery('PRAGMA journal_mode = WAL');
+        } catch (_) {
+          // Fallback silently on filesystems that disallow WAL mode.
+        }
       },
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -135,6 +140,7 @@ class DatabaseHelper implements KazaRepository {
     );
 
     await _createV5SecureEcosystemTables(db);
+    await _createV6SocialAndDirectoryTables(db);
     await db.insert('settings', const DebtSettings().toMap());
   }
 
@@ -310,6 +316,9 @@ class DatabaseHelper implements KazaRepository {
     if (oldVersion < 5) {
       await _createV5SecureEcosystemTables(db);
     }
+    if (oldVersion < 6) {
+      await _createV6SocialAndDirectoryTables(db);
+    }
   }
 
   /// Non-destructive v5 tables for E2EE device pairing, encrypted message relay,
@@ -399,6 +408,122 @@ class DatabaseHelper implements KazaRepository {
         record_count INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// Non-destructive v6 tables for username/contact directory, DM/group conversations,
+  /// encrypted reaction metadata, custom reminders, kaza goals, and PII-free audit logs.
+  Future<void> _createV6SocialAndDirectoryTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        user_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        avatar_hash TEXT NOT NULL DEFAULT '',
+        bio TEXT NOT NULL DEFAULT '',
+        pubkey_fingerprint TEXT NOT NULL DEFAULT '',
+        is_blocked INTEGER NOT NULL DEFAULT 0,
+        is_muted INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_profiles_username ON user_profiles(username)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS contacts_directory (
+        contact_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        device_id TEXT NOT NULL DEFAULT '',
+        x25519_pub_b64 TEXT NOT NULL DEFAULT '',
+        ed25519_pub_b64 TEXT NOT NULL DEFAULT '',
+        fingerprint_hex TEXT NOT NULL DEFAULT '',
+        trust_status TEXT NOT NULL DEFAULT 'pending',
+        is_blocked INTEGER NOT NULL DEFAULT 0,
+        is_muted INTEGER NOT NULL DEFAULT 0,
+        last_seen_at INTEGER,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_contacts_username ON contacts_directory(username)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS conversations (
+        conv_id TEXT PRIMARY KEY,
+        peer_username TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        is_group INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        unread_count INTEGER NOT NULL DEFAULT 0,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        disappearing_ttl_seconds INTEGER NOT NULL DEFAULT 0,
+        last_message_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_conversations_last_msg ON conversations(is_pinned DESC, last_message_at DESC)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS message_reactions (
+        msg_id TEXT NOT NULL,
+        reactor_id TEXT NOT NULL,
+        emoji TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (msg_id, reactor_id, emoji)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS scheduled_reminders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        hour INTEGER NOT NULL,
+        minute INTEGER NOT NULL,
+        prayer_id TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS kaza_goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        prayer_id TEXT NOT NULL DEFAULT 'all',
+        daily_quota INTEGER NOT NULL DEFAULT 1,
+        target_days INTEGER NOT NULL DEFAULT 30,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_type TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)',
+    );
+  }
+
+  /// Appends a PII-free security audit event to the local v6 audit_logs table.
+  Future<void> appendAuditLog({
+    required String eventType,
+    required String actorRole,
+    required String summary,
+  }) async {
+    final db = await database;
+    await db.insert('audit_logs', {
+      'event_type': eventType,
+      'actor_role': actorRole,
+      'summary': summary,
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+    });
   }
 
   Future<void> _createIndexes(Database db) async {
@@ -1017,7 +1142,7 @@ class DatabaseHelper implements KazaRepository {
     );
 
     final payload = {
-      'schema_version': 5,
+      'schema_version': 6,
       'exported_at': DateTime.now().toIso8601String(),
       'verification_code': verification.shortCode,
       'verification_sha256': verification.fingerprint,
