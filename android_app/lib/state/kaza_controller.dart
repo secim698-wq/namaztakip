@@ -4,6 +4,7 @@ import '../data/database_helper.dart';
 import '../data/repositories/kaza_repository.dart';
 import '../domain/usecases/kaza_usecases.dart';
 import '../models/kaza_models.dart';
+import '../services/auth_admin_service.dart';
 import '../services/backup_crypto_service.dart';
 import '../services/calculation_service.dart';
 import '../services/notification_service.dart';
@@ -28,6 +29,8 @@ class KazaController extends ChangeNotifier {
   final SecurityService _security = SecurityService.instance;
   final NotificationService _notifications = NotificationService.instance;
   final QuickBridgeService _quickBridge = QuickBridgeService.instance;
+  final AuthAdminService authAdmin = AuthAdminService.instance;
+  final List<EnvelopeMetadataRecord> envelopeMetadata = [];
 
   bool isLoading = true;
   bool isLocked = false;
@@ -63,6 +66,7 @@ class KazaController extends ChangeNotifier {
     savedSimulations = await _repo.loadSavedSimulations();
     hasPinConfigured = await _security.hasPin();
     canUseBiometrics = await _security.canCheckBiometrics();
+    await authAdmin.loadPermissions();
     todayIslamicProfile = _islamicProfile();
 
     isLocked = settings.pinLockEnabled || settings.biometricEnabled;
@@ -128,6 +132,26 @@ class KazaController extends ChangeNotifier {
       summary: summary!,
       privacyLocked: isLocked || isDecoyActive,
     );
+    notifyListeners();
+  }
+
+  void notifyAuthChanged() {
+    notifyListeners();
+  }
+
+  void recordEnvelopeMetadata(EnvelopeMetadataRecord record) {
+    envelopeMetadata.removeWhere((r) => r.msgId == record.msgId);
+    envelopeMetadata.insert(0, record);
+    notifyListeners();
+  }
+
+  void removeEnvelopeMetadata(String msgId) {
+    if (authAdmin.currentSession?.isAdmin != true) {
+      throw const AuthAccessException(
+        'Zarf kaydı silmek için yönetici yetkisi gereklidir.',
+      );
+    }
+    envelopeMetadata.removeWhere((r) => r.msgId == msgId);
     notifyListeners();
   }
 

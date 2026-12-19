@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import '../core/crypto/e2ee_crypto_service.dart';
 import '../features/messaging/messaging_transport.dart';
 import '../features/messaging/pairing_and_outbox_service.dart';
+import '../services/auth_admin_service.dart';
 import '../state/kaza_controller.dart';
+import 'admin_panel_screen.dart';
+import 'auth_screen.dart';
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key, required this.controller});
@@ -95,8 +98,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final pairId = _pairId;
     if (local == null || peer == null || pairId == null) return;
 
+    final perms = widget.controller.authAdmin.permissions;
+    if (perms.maintenanceMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Uygulama bakım modunda. Mesaj gönderimi geçici kapalı.'),
+        ),
+      );
+      return;
+    }
+    if (!perms.allowMessaging) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mesajlaşma yönetici tarafından geçici olarak kapatıldı.'),
+        ),
+      );
+      return;
+    }
+    if (perms.requirePinForMessages && !widget.controller.settings.pinLockEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Güvenlik politikası gereği önce Ayarlar’dan PIN kilidi açın.'),
+        ),
+      );
+      return;
+    }
+
     String text = _msgCtrl.text.trim();
     if (_selectedType == EncryptedMessageType.ilerlemeKarti) {
+      if (!perms.allowProgressSharing) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('İlerleme kartı paylaşımı yönetici tarafından kapatıldı.'),
+          ),
+        );
+        return;
+      }
       if (!_shareProgress) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -113,13 +150,26 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
     if (text.isEmpty) return;
 
-    await _session.enqueueMessage(
+    final env = await _session.enqueueMessage(
       pairId: pairId,
       localIdentity: local,
       peerBundle: peer,
       type: _selectedType,
       text: text,
       isOnline: _isOnline,
+    );
+    final savedMsg = _session.messages.last;
+    widget.controller.recordEnvelopeMetadata(
+      EnvelopeMetadataRecord(
+        msgId: env.msgId,
+        pairId: env.pairId,
+        senderDeviceId: env.senderDeviceId,
+        recipientDeviceId: env.recipientDeviceId,
+        sequenceNumber: env.sequenceNumber,
+        statusLabel: savedMsg.status.label,
+        byteSize: savedMsg.envelopeJson.length,
+        timestampMs: env.ts,
+      ),
     );
     _msgCtrl.clear();
     if (mounted) setState(() {});
@@ -175,6 +225,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
       );
     }
 
+    final perms = widget.controller.authAdmin.permissions;
+    final session = widget.controller.authAdmin.currentSession;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -182,6 +235,23 @@ class _MessagesScreenState extends State<MessagesScreen> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
+          IconButton(
+            tooltip: session?.isAdmin == true ? 'Yönetici Paneli' : 'Hesap / Giriş',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => session?.isAdmin == true
+                      ? AdminPanelScreen(controller: widget.controller)
+                      : AuthScreen(controller: widget.controller),
+                ),
+              );
+            },
+            icon: Icon(
+              session?.isAdmin == true
+                  ? Icons.admin_panel_settings_outlined
+                  : Icons.person_outline,
+            ),
+          ),
           Semantics(
             label: _isOnline ? 'Çevrimiçi mod' : 'Çevrimdışı mod',
             child: IconButton(
@@ -205,6 +275,47 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (perms.adminAnnouncement.trim().isNotEmpty) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Duyuru: ${perms.adminAnnouncement}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 8),
+                      title: const Text(
+                        'Mesajlaşma nasıl ayarlanır? (3 adım)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                      ),
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '1. Aşağıdaki tek kullanımlık davet kodunu kopyalayıp karşı cihaza iletin.\n'
+                            '2. İki cihazdaki 16 haneli Güvenlik Parmak İzinin birebir aynı olduğunu doğrulayın.\n'
+                            '3. Farklı iki telefonda internet üzerinden eşleşme için Firebase google-services.json bağlantısını tamamlayın (şu an yerel test modunda şifrelenir).',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: theme.colorScheme.onSurface.withValues(alpha: 0.78),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                     Row(
                       children: [
                         Icon(Icons.verified_user_outlined, size: 18, color: primary),
@@ -246,7 +357,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Uzak sunucu bağlantısı henüz yapılandırılmadı (google-services.json bekleniyor). Mesajlar bu cihazda gerçek E2EE zarfıyla şifrelenip doğrulanır.',
+                      perms.maintenanceMode || !perms.allowMessaging
+                          ? 'Mesaj gönderimi şu an yönetici ayarlarıyla duraklatıldı.'
+                          : 'Uzak sunucu bağlantısı henüz yapılandırılmadı (google-services.json bekleniyor). Mesajlar bu cihazda gerçek E2EE zarfıyla şifrelenip doğrulanır.',
                       style: TextStyle(
                         fontSize: 11,
                         color: theme.colorScheme.onSurface.withValues(alpha: 0.65),

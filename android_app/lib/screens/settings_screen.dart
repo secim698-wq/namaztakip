@@ -10,6 +10,8 @@ import '../services/pdf_export_service.dart';
 import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/verification_card.dart';
+import 'admin_panel_screen.dart';
+import 'auth_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -935,6 +937,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: const Icon(Icons.lock_outline),
                       label: const Text('Uygulamayı Şimdi Kilitle'),
                     ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Hesap & Yönetici Paneli',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    c.authAdmin.currentSession != null
+                        ? 'Aktif oturum: @${c.authAdmin.currentSession!.username} (${c.authAdmin.currentSession!.role.label})'
+                        : 'Kayıt ol / giriş yap veya ilk yönetici hesabını oluştur.',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: () {
+                      final session = c.authAdmin.currentSession;
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => session?.isAdmin == true
+                              ? AdminPanelScreen(controller: c)
+                              : AuthScreen(controller: c),
+                        ),
+                      );
+                    },
+                    icon: Icon(
+                      c.authAdmin.currentSession?.isAdmin == true
+                          ? Icons.admin_panel_settings_outlined
+                          : Icons.login,
+                    ),
+                    label: Text(
+                      c.authAdmin.currentSession?.isAdmin == true
+                          ? 'Yönetici Panelini Aç'
+                          : 'Giriş Yap / Kayıt Ol',
+                    ),
+                  ),
                 ],
               ),
             ),
