@@ -105,7 +105,7 @@ class NotificationService {
     }
 
     try {
-      await _plugin.cancelAll();
+      await _cancelBaseReminders();
     } catch (_) {
       return const NotificationScheduleResult(
         status: NotificationScheduleStatus.failed,
@@ -240,6 +240,83 @@ class NotificationService {
           : 'Kaza Namazı Takip — Yeni bildirimin var.',
       details,
     );
+  }
+
+  static const int _prayerAlarmBaseId = 3101;
+
+  Future<void> _cancelBaseReminders() async {
+    await _plugin.cancel(_dailyId);
+    for (final item in _prayerSchedule) {
+      await _plugin.cancel(item.$1);
+    }
+  }
+
+  /// Schedules a daily recurring alarm notification for a specific Mersin prayer time.
+  /// Uses IDs `3101..3106` so it never collides with Kaza reminder schedules.
+  Future<bool> schedulePrayerTimeAlarm({
+    required int slotId,
+    required String label,
+    required int hour,
+    required int minute,
+    required bool hideIdentity,
+  }) async {
+    await initialize();
+    if (!_initialized) return false;
+
+    final enabled = await areNotificationsEnabled();
+    if (!enabled) {
+      final granted = await requestPermission();
+      if (!granted) return false;
+    }
+
+    final notificationId = _prayerAlarmBaseId + slotId.clamp(0, 5);
+    final hh = hour.clamp(0, 23).toString().padLeft(2, '0');
+    final mm = minute.clamp(0, 59).toString().padLeft(2, '0');
+
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'mersin_prayer_alarms',
+        hideIdentity ? 'Saatli Hatırlatmalar' : 'Mersin Namaz Vakti Alarmları',
+        channelDescription: 'Günlük Mersin namaz vakitleri için seçilebilir alarmlar',
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+      ),
+    );
+
+    final title = hideIdentity ? 'Günlük Alarm' : 'Mersin · $label Vakti';
+    final body = hideIdentity
+        ? 'Planlanan saat geldi ($hh:$mm).'
+        : '$label vakti girdi ($hh:$mm).';
+
+    try {
+      await _plugin.zonedSchedule(
+        notificationId,
+        title,
+        body,
+        _nextInstanceOfTime(hour, minute),
+        details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Cancels a previously scheduled Mersin prayer time alarm for [slotId] (`0..5`).
+  Future<void> cancelPrayerTimeAlarm(int slotId) async {
+    await initialize();
+    if (!_initialized) return;
+    try {
+      await _plugin.cancel(_prayerAlarmBaseId + slotId.clamp(0, 5));
+    } catch (_) {
+      // Ignore cancel errors on restricted ROMs.
+    }
   }
 
   tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {

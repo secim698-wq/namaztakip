@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../core/crypto/e2ee_crypto_service.dart';
 import '../data/database_helper.dart';
 import '../data/repositories/kaza_repository.dart';
 import '../domain/usecases/kaza_usecases.dart';
+import '../features/messaging/contacts_directory_service.dart';
+import '../features/messaging/messaging_transport.dart';
+import '../features/messaging/pairing_and_outbox_service.dart';
 import '../models/kaza_models.dart';
 import '../services/auth_admin_service.dart';
 import '../services/backup_crypto_service.dart';
@@ -31,6 +35,25 @@ class KazaController extends ChangeNotifier {
   final QuickBridgeService _quickBridge = QuickBridgeService.instance;
   final AuthAdminService authAdmin = AuthAdminService.instance;
   final List<EnvelopeMetadataRecord> envelopeMetadata = [];
+
+  final E2eeCryptoService messagingCrypto = E2eeCryptoService();
+  final LocalMemoryMessagingTransport messagingTransport =
+      LocalMemoryMessagingTransport();
+  final ContactsDirectoryService contactsDirectory = ContactsDirectoryService();
+  late final SecureMessagingSession messagingSession = SecureMessagingSession(
+    crypto: messagingCrypto,
+    transport: messagingTransport,
+  );
+  final Map<String, DeviceIdentity> _peerIdentitiesByConvId = {};
+  final Map<String, SecureMessagingSession> _peerReceiverSessions = {};
+  final Map<String, int> _lastVerifiedSeqByConvId = {};
+
+  DeviceIdentity? localMessagingIdentity;
+  String? activeMessagingConvId;
+  String? messagingInviteCode;
+  bool messagingReady = false;
+  bool messagingOnline = true;
+  Future<void>? _messagingInitFuture;
 
   bool isLoading = true;
   bool isLocked = false;
@@ -139,6 +162,188 @@ class KazaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> ensureMessagingInitialized() {
+    if (messagingReady) return Future<void>.value();
+    _messagingInitFuture ??= _initMessagingInternal();
+    return _messagingInitFuture!;
+  }
+
+  Future<void> _initMessagingInternal() async {
+    final local = await messagingCrypto.generateDeviceIdentity(
+      deviceId: 'device-a-local',
+      deviceName: 'Bu Cihaz',
+    );
+    localMessagingIdentity = local;
+    messagingInviteCode = messagingSession.createInvitationCode();
+
+    final defaultPeer = await messagingCrypto.generateDeviceIdentity(
+      deviceId: 'device-aile_eslesme',
+      deviceName: 'Eşleştirilmiş Cihaz',
+    );
+    final fp = await messagingCrypto.computeSafetyFingerprint(
+      local: local.publicBundle,
+      remote: defaultPeer.publicBundle,
+    );
+
+    contactsDirectory.addOrUpdateContact(
+      rawUsername: 'aile_eslesme',
+      displayName: 'Eşleştirilmiş Cihaz',
+      deviceId: defaultPeer.deviceId,
+      fingerprintHex: fp,
+      trustStatus: ContactTrustStatus.verified,
+    );
+    final defaultConv = contactsDirectory.openOrCreateDirectConversation(
+      rawUsername: 'aile_eslesme',
+      displayName: 'Eşleştirilmiş Cihaz',
+    );
+    _peerIdentitiesByConvId[defaultConv.convId] = defaultPeer;
+    _peerReceiverSessions[defaultConv.convId] = SecureMessagingSession(
+      crypto: messagingCrypto,
+      transport: messagingTransport,
+    );
+    activeMessagingConvId = defaultConv.convId;
+    messagingReady = true;
+    notifyListeners();
+  }
+
+  Future<DeviceIdentity> getOrCreatePeerIdentity(ConversationThread conv) async {
+    await ensureMessagingInitialized();
+    final existing = _peerIdentitiesByConvId[conv.convId];
+    if (existing != null) return existing;
+
+    final peer = await messagingCrypto.generateDeviceIdentity(
+      deviceId: 'device-${conv.peerUsername}',
+      deviceName: conv.title,
+    );
+    final local = localMessagingIdentity!;
+    final fp = await messagingCrypto.computeSafetyFingerprint(
+      local: local.publicBundle,
+      remote: peer.publicBundle,
+    );
+    final matchingContacts = contactsDirectory.allContacts
+        .where((c) => c.username == conv.peerUsername)
+        .toList();
+    final currentContact =
+        matchingContacts.isEmpty ? null : matchingContacts.first;
+    contactsDirectory.addOrUpdateContact(
+      rawUsername: conv.peerUsername,
+      displayName: conv.title,
+      deviceId: peer.deviceId,
+      fingerprintHex: fp,
+      trustStatus: currentContact?.trustStatus ?? ContactTrustStatus.pending,
+    );
+    _peerIdentitiesByConvId[conv.convId] = peer;
+    _peerReceiverSessions[conv.convId] = SecureMessagingSession(
+      crypto: messagingCrypto,
+      transport: messagingTransport,
+    );
+    return peer;
+  }
+
+  Future<String> safetyFingerprintForConv(ConversationThread? conv) async {
+    if (conv == null || localMessagingIdentity == null) return '—';
+    final peer = await getOrCreatePeerIdentity(conv);
+    return messagingCrypto.computeSafetyFingerprint(
+      local: localMessagingIdentity!.publicBundle,
+      remote: peer.publicBundle,
+    );
+  }
+
+  String regenerateMessagingInvite() {
+    final next = messagingSession.createInvitationCode();
+    messagingInviteCode = next;
+    notifyListeners();
+    return next;
+  }
+
+  Future<int> flushAndVerifyMessaging({String? convId}) async {
+    await ensureMessagingInitialized();
+    final sent = await messagingSession.flushOutbox();
+    for (final msg in messagingSession.messages) {
+      if (msg.status == DeliveryStatus.delivered) {
+        _updateEnvelopeStatusSilent(msg.msgId, DeliveryStatus.delivered.label);
+      }
+    }
+    int verifiedCount = 0;
+    final convs = convId == null
+        ? [
+            ...contactsDirectory.activeConversations(includeArchived: false),
+            ...contactsDirectory.activeConversations(includeArchived: true),
+          ]
+        : [
+            ...contactsDirectory.activeConversations(includeArchived: false),
+            ...contactsDirectory.activeConversations(includeArchived: true),
+          ].where((c) => c.convId == convId).toList();
+
+    for (final c in convs) {
+      verifiedCount += await verifyPeerDeliveryForConv(c);
+    }
+    notifyListeners();
+    return sent > 0 ? sent : verifiedCount;
+  }
+
+  /// Pulls encrypted envelopes from the relay using the peer's E2EE receiver session,
+  /// verifies AEAD + Ed25519 signature + replay guard, and marks delivery ACKs.
+  Future<int> verifyPeerDeliveryForConv(ConversationThread conv) async {
+    await ensureMessagingInitialized();
+    final local = localMessagingIdentity;
+    if (local == null) return 0;
+
+    final peer = await getOrCreatePeerIdentity(conv);
+    final receiverSession = _peerReceiverSessions.putIfAbsent(
+      conv.convId,
+      () => SecureMessagingSession(
+        crypto: messagingCrypto,
+        transport: messagingTransport,
+      ),
+    );
+    final afterSeq = _lastVerifiedSeqByConvId[conv.convId] ?? -1;
+    final accepted = await receiverSession.pullAndDecrypt(
+      pairId: conv.convId,
+      localIdentity: peer,
+      peerBundle: local.publicBundle,
+      afterSequenceExclusive: afterSeq,
+    );
+    if (accepted.isNotEmpty) {
+      final maxSeq = accepted
+          .map((m) => m.sequenceNumber)
+          .reduce((a, b) => a > b ? a : b);
+      _lastVerifiedSeqByConvId[conv.convId] = maxSeq;
+      for (final m in accepted) {
+        final idx = messagingSession.messages
+            .indexWhere((localMsg) => localMsg.msgId == m.msgId);
+        if (idx >= 0) {
+          messagingSession.messages[idx] = messagingSession.messages[idx]
+              .copyWith(status: DeliveryStatus.delivered);
+        }
+        _updateEnvelopeStatusSilent(m.msgId, DeliveryStatus.delivered.label);
+      }
+    }
+    return accepted.length;
+  }
+
+  void _updateEnvelopeStatusSilent(String msgId, String statusLabel) {
+    final idx = envelopeMetadata.indexWhere((r) => r.msgId == msgId);
+    if (idx < 0) return;
+    final old = envelopeMetadata[idx];
+    if (old.statusLabel == statusLabel) return;
+    envelopeMetadata[idx] = EnvelopeMetadataRecord(
+      msgId: old.msgId,
+      pairId: old.pairId,
+      senderDeviceId: old.senderDeviceId,
+      recipientDeviceId: old.recipientDeviceId,
+      sequenceNumber: old.sequenceNumber,
+      statusLabel: statusLabel,
+      byteSize: old.byteSize,
+      timestampMs: old.timestampMs,
+    );
+  }
+
+  void setMessagingOnline(bool online) {
+    messagingOnline = online;
+    notifyListeners();
+  }
+
   void recordEnvelopeMetadata(EnvelopeMetadataRecord record) {
     envelopeMetadata.removeWhere((r) => r.msgId == record.msgId);
     envelopeMetadata.insert(0, record);
@@ -152,6 +357,16 @@ class KazaController extends ChangeNotifier {
       );
     }
     envelopeMetadata.removeWhere((r) => r.msgId == msgId);
+    notifyListeners();
+  }
+
+  void clearEnvelopeMetadata() {
+    if (authAdmin.currentSession?.isAdmin != true) {
+      throw const AuthAccessException(
+        'Tüm zarf kayıtlarını temizlemek için yönetici yetkisi gereklidir.',
+      );
+    }
+    envelopeMetadata.clear();
     notifyListeners();
   }
 

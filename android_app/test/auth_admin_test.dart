@@ -95,6 +95,12 @@ void main() {
       );
       expect(admin.isAdmin, isTrue);
 
+      final listedUsers = await auth.listUsers();
+      expect(
+        listedUsers.map((u) => u.username).toList(),
+        containsAll(<String>['owner', 'uye1']),
+      );
+
       await auth.updatePermissions(
         const AppPermissionsConfig(
           allowRegistration: false,

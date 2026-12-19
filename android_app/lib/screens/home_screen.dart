@@ -4,6 +4,7 @@ import '../services/calculation_service.dart';
 import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/day_kaza_card.dart';
+import '../widgets/mersin_live_prayer_card.dart';
 
 enum _DayFilter { all, incomplete, completed, phase }
 
@@ -396,15 +397,20 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Top compact summary + gift card + pen palette + filters
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (c.isBackupOverdue)
+      body: CustomScrollView(
+        controller: _scrollCtrl,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MersinLivePrayerCard(
+                    hideIdentity: settings.hideIdentityInPrivacy &&
+                        (settings.pinLockEnabled || settings.biometricEnabled),
+                  ),
+                  if (c.isBackupOverdue)
                   Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -602,73 +608,79 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
           // Lazy-loaded day grid
-          Expanded(
-            child: visibleDays.isEmpty
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Bu filtrede gösterilecek gün bulunmuyor.',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  )
-                : LayoutBuilder(
-                    builder: (ctx, constraints) {
-                      final int crossAxisCount = isThreeColCompact
-                          ? 3
-                          : (constraints.maxWidth >= 700 ? 3 : (constraints.maxWidth >= 460 ? 2 : 1));
-                      final double estimatedHeight = isThreeColCompact
-                          ? (settings.includeVitir ? 156 : 138)
-                          : (settings.wideBoxesMode
-                              ? (settings.includeVitir ? 305 : 265)
-                              : (settings.includeVitir ? 265 : 230));
-                      return GridView.builder(
-                        controller: _scrollCtrl,
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          2,
-                          12,
-                          settings.oneHandedMode ? 88 : 22,
-                        ),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossAxisCount,
-                          mainAxisSpacing: isThreeColCompact ? 6 : 10,
-                          crossAxisSpacing: isThreeColCompact ? 6 : 10,
-                          mainAxisExtent: estimatedHeight,
-                        ),
-                        itemCount: visibleDays.length,
-                        itemBuilder: (_, idx) {
-                          final dayNumber = visibleDays[idx];
-                          final requiredSlots = CalculationService.slotsRequiredForDay(
-                            dayNumber: dayNumber,
-                            settings: settings,
-                          );
-                          return DayKazaCard(
-                            dayNumber: dayNumber,
-                            prayers: prayers,
-                            slotCount: requiredSlots,
-                            marks: c.marks,
-                            hasNote: c.notes.containsKey(dayNumber),
-                            largeText: settings.largeTextMode,
-                            compact: isThreeColCompact,
-                            wideBoxes: settings.wideBoxesMode,
-                            onToggleBox: (prayer, slotIdx) => c.toggleMark(
-                              dayNumber: dayNumber,
-                              prayer: prayer,
-                              slotIndex: slotIdx,
-                            ),
-                            onOpenDayActions: () => _openDayActionsSheet(dayNumber),
-                          );
-                        },
-                      );
-                    },
+          if (visibleDays.isEmpty)
+            const SliverToBoxAdapter(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Bu filtrede gösterilecek gün bulunmuyor.',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-          ),
+                ),
+              ),
+            )
+          else
+            SliverLayoutBuilder(
+              builder: (ctx, constraints) {
+                final maxW = constraints.crossAxisExtent - 24;
+                final int crossAxisCount = isThreeColCompact
+                    ? 3
+                    : (maxW >= 700 ? 3 : (maxW >= 460 ? 2 : 1));
+                final double estimatedHeight = isThreeColCompact
+                    ? (settings.includeVitir ? 156 : 138)
+                    : (settings.wideBoxesMode
+                        ? (settings.includeVitir ? 305 : 265)
+                        : (settings.includeVitir ? 265 : 230));
+                return SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    2,
+                    12,
+                    settings.oneHandedMode ? 88 : 22,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisSpacing: isThreeColCompact ? 6 : 10,
+                      crossAxisSpacing: isThreeColCompact ? 6 : 10,
+                      mainAxisExtent: estimatedHeight,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, idx) {
+                        final dayNumber = visibleDays[idx];
+                        final requiredSlots = CalculationService.slotsRequiredForDay(
+                          dayNumber: dayNumber,
+                          settings: settings,
+                        );
+                        return DayKazaCard(
+                          dayNumber: dayNumber,
+                          prayers: prayers,
+                          slotCount: requiredSlots,
+                          marks: c.marks,
+                          hasNote: c.notes.containsKey(dayNumber),
+                          largeText: settings.largeTextMode,
+                          compact: isThreeColCompact,
+                          wideBoxes: settings.wideBoxesMode,
+                          onToggleBox: (prayer, slotIdx) => c.toggleMark(
+                            dayNumber: dayNumber,
+                            prayer: prayer,
+                            slotIndex: slotIdx,
+                          ),
+                          onOpenDayActions: () => _openDayActionsSheet(dayNumber),
+                        );
+                      },
+                      childCount: visibleDays.length,
+                    ),
+                  ),
+                );
+              },
+            ),
         ],
       ),
       bottomSheet: settings.oneHandedMode

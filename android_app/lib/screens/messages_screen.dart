@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../core/crypto/e2ee_crypto_service.dart';
 import '../features/messaging/contacts_directory_service.dart';
-import '../features/messaging/messaging_transport.dart';
 import '../features/messaging/pairing_and_outbox_service.dart';
 import '../services/auth_admin_service.dart';
 import '../state/kaza_controller.dart';
@@ -21,83 +19,62 @@ class MessagesScreen extends StatefulWidget {
 }
 
 class _MessagesScreenState extends State<MessagesScreen> {
-  final E2eeCryptoService _crypto = E2eeCryptoService();
-  final LocalMemoryMessagingTransport _transport = LocalMemoryMessagingTransport();
-  final ContactsDirectoryService _directory = ContactsDirectoryService();
-  late final SecureMessagingSession _session;
-
   final TextEditingController _msgCtrl = TextEditingController();
   final TextEditingController _searchCtrl = TextEditingController();
 
-  DeviceIdentity? _localIdentity;
-  DevicePublicBundle? _peerBundle;
-  String? _activeConvId;
-  String? _inviteCode;
   String? _safetyFingerprint;
+  String? _fingerprintConvId;
   String? _quotedMsgText;
 
   _MessagesViewTab _viewTab = _MessagesViewTab.chats;
   bool _initializing = true;
-  bool _isOnline = true;
+  bool _syncing = false;
   bool _shareProgress = false;
   EncryptedMessageType _selectedType = EncryptedMessageType.dua;
 
   @override
   void initState() {
     super.initState();
-    _session = SecureMessagingSession(
-      crypto: _crypto,
-      transport: _transport,
-    );
+    widget.controller.addListener(_onControllerChanged);
     _bootstrap();
   }
 
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _bootstrap() async {
-    final local = await _crypto.generateDeviceIdentity(
-      deviceId: 'device-a-local',
-      deviceName: 'Bu Cihaz',
-    );
-    final peer = await _crypto.generateDeviceIdentity(
-      deviceId: 'device-b-preview',
-      deviceName: 'Eşleştirilmiş Cihaz',
-    );
-    final fp = await _crypto.computeSafetyFingerprint(
-      local: local.publicBundle,
-      remote: peer.publicBundle,
-    );
+    await widget.controller.ensureMessagingInitialized();
+    await _loadFingerprintForActive();
+    if (!mounted) return;
+    setState(() => _initializing = false);
+  }
 
-    _directory.addOrUpdateContact(
-      rawUsername: 'aile_eslesme',
-      displayName: 'Eşleştirilmiş Cihaz',
-      deviceId: peer.deviceId,
-      fingerprintHex: fp,
-      trustStatus: ContactTrustStatus.verified,
-    );
-    final defaultConv = _directory.openOrCreateDirectConversation(
-      rawUsername: 'aile_eslesme',
-      displayName: 'Eşleştirilmiş Cihaz',
-    );
-
+  Future<void> _loadFingerprintForActive() async {
+    final conv = _activeConversation();
+    if (conv == null) return;
+    if (_fingerprintConvId == conv.convId && _safetyFingerprint != null) return;
+    final fp = await widget.controller.safetyFingerprintForConv(conv);
     if (!mounted) return;
     setState(() {
-      _localIdentity = local;
-      _peerBundle = peer.publicBundle;
-      _activeConvId = defaultConv.convId;
-      _inviteCode = _session.createInvitationCode();
+      _fingerprintConvId = conv.convId;
       _safetyFingerprint = fp;
-      _initializing = false;
     });
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _msgCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
+  ContactsDirectoryService get _directory => widget.controller.contactsDirectory;
+  SecureMessagingSession get _session => widget.controller.messagingSession;
+
   ConversationThread? _activeConversation() {
-    final id = _activeConvId;
+    final id = widget.controller.activeMessagingConvId;
     if (id == null) return null;
     for (final c in [
       ..._directory.activeConversations(includeArchived: false),
@@ -110,14 +87,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   void _regenerateInvite() {
-    setState(() => _inviteCode = _session.createInvitationCode());
+    widget.controller.regenerateMessagingInvite();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Yeni tek kullanımlık davet kodu üretildi.')),
     );
   }
 
   Future<void> _copyInvite() async {
-    final code = _inviteCode;
+    final code = widget.controller.messagingInviteCode;
     if (code == null) return;
     await Clipboard.setData(ClipboardData(text: code));
     if (!mounted) return;
@@ -126,28 +103,70 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
-  void _startChatWithUsername(String raw) {
+  Future<void> _startChatWithUsername(String raw) async {
     try {
       final conv = _directory.openOrCreateDirectConversation(rawUsername: raw);
-      setState(() {
-        _activeConvId = conv.convId;
-        _viewTab = _MessagesViewTab.chats;
-      });
+      await widget.controller.getOrCreatePeerIdentity(conv);
+      widget.controller.activeMessagingConvId = conv.convId;
+      _viewTab = _MessagesViewTab.chats;
       _searchCtrl.clear();
+      await _loadFingerprintForActive();
+      if (mounted) setState(() {});
     } on FormatException catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)),
       );
     }
   }
 
-  Future<void> _sendMessage() async {
-    final local = _localIdentity;
-    final peer = _peerBundle;
-    final conv = _activeConversation();
-    if (local == null || peer == null || conv == null) return;
+  Future<void> _syncInboxAndOutbox({bool showSnack = true}) async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final count = await widget.controller.flushAndVerifyMessaging(
+        convId: widget.controller.activeMessagingConvId,
+      );
+      if (!mounted) return;
+      if (showSnack) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              count > 0
+                  ? '$count şifreli mesaj doğrulandı ve teslim edildi.'
+                  : 'Tüm mesajlar güncel; bekleyen gönderim yok.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
 
-    final perms = widget.controller.authAdmin.permissions;
+  Future<void> _toggleOnline() async {
+    final nextOnline = !widget.controller.messagingOnline;
+    widget.controller.setMessagingOnline(nextOnline);
+    if (nextOnline) {
+      await _syncInboxAndOutbox(showSnack: true);
+    }
+  }
+
+  Future<void> _sendMessage() async {
+    final c = widget.controller;
+    final local = c.localMessagingIdentity;
+    final conv = _activeConversation();
+    if (local == null || conv == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Önce bir kişi veya aktif sohbet seçin.'),
+        ),
+      );
+      return;
+    }
+
+    final perms = c.authAdmin.permissions;
     if (perms.maintenanceMode) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -164,7 +183,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       );
       return;
     }
-    if (perms.requirePinForMessages && !widget.controller.settings.pinLockEnabled) {
+    if (perms.requirePinForMessages && !c.settings.pinLockEnabled) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Güvenlik politikası gereği önce Ayarlar’dan PIN kilidi açın.'),
@@ -191,7 +210,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         );
         return;
       }
-      final s = widget.controller.summary;
+      final s = c.summary;
       if (s != null) {
         text =
             'Günlük Özet: ${s.completedPrayerCount}/${s.totalPrayerDebt} vakit (%${s.completionPercent.round()}) · Seri: ${s.currentStreakDays} gün';
@@ -202,46 +221,48 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final composedText =
         _quotedMsgText != null ? '↳ "$_quotedMsgText"\n$text' : text;
 
-    final env = await _session.enqueueMessage(
-      pairId: conv.convId,
-      localIdentity: local,
-      peerBundle: peer,
-      type: _selectedType,
-      text: composedText,
-      isOnline: _isOnline,
-    );
-    _directory.touchConversation(conv.convId, env.ts);
-    final savedMsg = _session.messages.last;
-    widget.controller.recordEnvelopeMetadata(
-      EnvelopeMetadataRecord(
-        msgId: env.msgId,
-        pairId: env.pairId,
-        senderDeviceId: env.senderDeviceId,
-        recipientDeviceId: env.recipientDeviceId,
-        sequenceNumber: env.sequenceNumber,
-        statusLabel: savedMsg.status.label,
-        byteSize: savedMsg.envelopeJson.length,
-        timestampMs: env.ts,
-      ),
-    );
-    _msgCtrl.clear();
-    _quotedMsgText = null;
-    if (mounted) setState(() {});
-  }
+    try {
+      final peerIdentity = await c.getOrCreatePeerIdentity(conv);
+      final env = await _session.enqueueMessage(
+        pairId: conv.convId,
+        localIdentity: local,
+        peerBundle: peerIdentity.publicBundle,
+        type: _selectedType,
+        text: composedText,
+        isOnline: c.messagingOnline,
+      );
+      _directory.touchConversation(conv.convId, env.ts);
 
-  Future<void> _flushQueue() async {
-    final sent = await _session.flushOutbox();
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          sent > 0
-              ? '$sent şifreli mesaj kuyruktan teslim edildi.'
-              : 'Gönderilmeyi bekleyen mesaj yok.',
+      if (c.messagingOnline) {
+        await c.verifyPeerDeliveryForConv(conv);
+      }
+
+      final savedIdx = _session.messages.indexWhere((m) => m.msgId == env.msgId);
+      final savedMsg = savedIdx >= 0 ? _session.messages[savedIdx] : _session.messages.last;
+
+      c.recordEnvelopeMetadata(
+        EnvelopeMetadataRecord(
+          msgId: env.msgId,
+          pairId: env.pairId,
+          senderDeviceId: env.senderDeviceId,
+          recipientDeviceId: env.recipientDeviceId,
+          sequenceNumber: env.sequenceNumber,
+          statusLabel: savedMsg.status.label,
+          byteSize: savedMsg.envelopeJson.length,
+          timestampMs: env.ts,
         ),
-      ),
-    );
+      );
+      _msgCtrl.clear();
+      _quotedMsgText = null;
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mesaj şifrelenirken hata oluştu. Tekrar deneyin.'),
+        ),
+      );
+    }
   }
 
   void _inspectEnvelope(LocalChatMessage msg) {
@@ -268,6 +289,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  Color _statusColor(DeliveryStatus status, ThemeData theme) {
+    return switch (status) {
+      DeliveryStatus.delivered || DeliveryStatus.read => const Color(0xFF15803D),
+      DeliveryStatus.sent => theme.colorScheme.primary,
+      DeliveryStatus.queued => const Color(0xFFD97706),
+      DeliveryStatus.failed => theme.colorScheme.error,
+      DeliveryStatus.deleted => theme.colorScheme.onSurface.withValues(alpha: 0.45),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -279,8 +310,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
       );
     }
 
-    final perms = widget.controller.authAdmin.permissions;
-    final session = widget.controller.authAdmin.currentSession;
+    final c = widget.controller;
+    final perms = c.authAdmin.permissions;
+    final session = c.authAdmin.currentSession;
     final activeConv = _activeConversation();
     final requests = _directory.requestConversations();
 
@@ -292,13 +324,24 @@ class _MessagesScreenState extends State<MessagesScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Gelen kutusunu yenile ve kuyruğu gönder',
+            onPressed: _syncing ? null : () => _syncInboxAndOutbox(showSnack: true),
+            icon: _syncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync),
+          ),
+          IconButton(
             tooltip: session?.isAdmin == true ? 'Yönetici Paneli' : 'Hesap / Giriş',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => session?.isAdmin == true
-                      ? AdminPanelScreen(controller: widget.controller)
-                      : AuthScreen(controller: widget.controller),
+                      ? AdminPanelScreen(controller: c)
+                      : AuthScreen(controller: c),
                 ),
               );
             },
@@ -309,13 +352,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
             ),
           ),
           Semantics(
-            label: _isOnline ? 'Çevrimiçi mod' : 'Çevrimdışı mod',
+            label: c.messagingOnline ? 'Çevrimiçi mod' : 'Çevrimdışı mod',
             child: IconButton(
-              tooltip: _isOnline ? 'Çevrimiçi' : 'Çevrimdışı',
-              onPressed: () => setState(() => _isOnline = !_isOnline),
+              tooltip: c.messagingOnline ? 'Çevrimiçi' : 'Çevrimdışı',
+              onPressed: _toggleOnline,
               icon: Icon(
-                _isOnline ? Icons.wifi : Icons.wifi_off,
-                color: _isOnline ? primary : theme.colorScheme.error,
+                c.messagingOnline ? Icons.wifi : Icons.wifi_off,
+                color: c.messagingOnline ? primary : theme.colorScheme.error,
               ),
             ),
           ),
@@ -434,7 +477,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ],
                 const SizedBox(height: 8),
                 Text(
-                  'Not: Yerel dizin anında çalışır. Tüm cihazlar arası merkezi @kullanici_adi keşfi için Firebase google-services.json bağlantısı gerekir.',
+                  'Yerel E2EE teslim doğrulaması bu cihazda hemen çalışır. İki ayrı fiziksel telefon arasında internetten mesajlaşmak için Firebase (google-services.json) bağlantısı gereklidir.',
                   style: TextStyle(
                     fontSize: 11,
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
@@ -531,10 +574,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     FilledButton(
                       onPressed: () {
                         _directory.acceptRequest(req.peerUsername);
-                        setState(() {
-                          _activeConvId = req.convId;
-                          _viewTab = _MessagesViewTab.chats;
-                        });
+                        widget.controller.activeMessagingConvId = req.convId;
+                        _loadFingerprintForActive();
+                        setState(() => _viewTab = _MessagesViewTab.chats);
                       },
                       child: const Text('Kabul Et'),
                     ),
@@ -631,13 +673,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: InputChip(
-                      selected: c.convId == _activeConvId,
+                      selected: c.convId == widget.controller.activeMessagingConvId,
                       avatar: Icon(
                         c.isPinned ? Icons.push_pin : Icons.lock_outline,
                         size: 16,
                       ),
                       label: Text('@${c.peerUsername}'),
-                      onPressed: () => setState(() => _activeConvId = c.convId),
+                      onPressed: () {
+                        widget.controller.activeMessagingConvId = c.convId;
+                        _loadFingerprintForActive();
+                        setState(() {});
+                      },
                     ),
                   ),
               ],
@@ -651,6 +697,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Yerel mod: Mesajlar şifrelenip bu cihazda uçtan uca teslim doğrulanır. Başka bir telefona internet üzerinden iletim için Firebase google-services.json bağlantısı gerekir.',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: const EdgeInsets.only(bottom: 6),
@@ -664,7 +723,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         child: Text(
                           '1. "Kişi Seç (@ad)" sekmesinden kişi seçin veya yeni @kullanici_adi yazıp başlatın.\n'
                           '2. Davet kodu ve 16 haneli Güvenlik Parmak İzini karşı cihazla doğrulayın.\n'
-                          '3. Farklı iki telefonda internet senkronu için Firebase google-services.json bağlantısını tamamlayın.',
+                          '3. İki farklı fiziksel telefonda canlı mesajlaşma için Firebase google-services.json bağlantısını tamamlayın.',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: theme.colorScheme.onSurface.withValues(alpha: 0.78),
@@ -693,7 +752,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Davet Kodu: ${_inviteCode ?? '—'}',
+                          'Davet Kodu: ${widget.controller.messagingInviteCode ?? '—'}',
                           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -759,8 +818,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   if (_session.outbox.isNotEmpty)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _flushQueue,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _syncing ? null : () => _syncInboxAndOutbox(showSnack: true),
                         icon: const Icon(Icons.sync, size: 16),
                         label: Text('Kuyruğu Gönder (${_session.outbox.length})'),
                       ),
@@ -792,6 +851,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   itemBuilder: (context, idx) {
                     final msg = activeMessages[idx];
                     final reactions = _directory.reactionsFor(msg.msgId);
+                    final sColor = _statusColor(msg.status, theme);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: Padding(
@@ -824,9 +884,30 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 ),
                               ],
                             ),
-                            Text(
-                              '${msg.type.label} · ${msg.status.label} · Sıra #${msg.sequenceNumber}',
-                              style: const TextStyle(fontSize: 11),
+                            Row(
+                              children: [
+                                Icon(
+                                  msg.status == DeliveryStatus.delivered ||
+                                          msg.status == DeliveryStatus.read
+                                      ? Icons.done_all
+                                      : (msg.status == DeliveryStatus.queued
+                                          ? Icons.schedule
+                                          : Icons.check),
+                                  size: 14,
+                                  color: sColor,
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    '${msg.type.label} · ${msg.status.label} · Sıra #${msg.sequenceNumber}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: sColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 6),
                             Wrap(
