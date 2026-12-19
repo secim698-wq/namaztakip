@@ -25,8 +25,8 @@ class CalculateDebtPlanUseCase {
     bool includeVitir = false,
     DateTime? now,
   }) {
-    final normalizedStart = DateTime(startDate.year, startDate.month, startDate.day);
-    final normalizedEnd = DateTime(endDate.year, endDate.month, endDate.day);
+    final normalizedStart = DateTime.utc(startDate.year, startDate.month, startDate.day);
+    final normalizedEnd = DateTime.utc(endDate.year, endDate.month, endDate.day);
     final spanDays = normalizedEnd.isBefore(normalizedStart)
         ? 0
         : normalizedEnd.difference(normalizedStart).inDays + 1;

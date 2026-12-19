@@ -70,7 +70,7 @@ class SecurityService {
     if (await remainingLockoutSeconds() > 0) return false;
     final salt = await _secureStorage.read(key: _pinSaltKey);
     final storedHash = await _secureStorage.read(key: _pinHashKey);
-    if (salt == null || storedHash == null) return true;
+    if (salt == null || storedHash == null) return false;
 
     final matches = _constantTimeEquals(_hashPin(pin, salt), storedHash);
     if (matches) {

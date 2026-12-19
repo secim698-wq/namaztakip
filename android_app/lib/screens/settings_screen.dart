@@ -97,18 +97,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return result;
   }
 
+  Future<void> _pruneStaleTempExports(Directory dir) async {
+    try {
+      final cutoff = DateTime.now().subtract(const Duration(hours: 1));
+      await for (final entity in dir.list()) {
+        if (entity is File && entity.uri.pathSegments.last.startsWith('kaza_takip_')) {
+          final stat = await entity.stat();
+          if (stat.modified.isBefore(cutoff)) {
+            await entity.delete();
+          }
+        }
+      }
+    } catch (_) {
+      // Non-fatal temp cache pruning failure.
+    }
+  }
+
+  Future<bool> _confirmAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
   Future<void> _exportBackup({required bool encrypted}) async {
     try {
       String? passphrase;
       if (encrypted) {
+        final acknowledged = await _confirmAction(
+          title: 'Şifreli Yedek Uyarısı',
+          message:
+              'Bu yedek belirlediğiniz parola ile şifrelenir. Parolayı unutursanız yedek dosyası kurtarılamaz.',
+          confirmLabel: 'Anladım, Devam Et',
+        );
+        if (!acknowledged) return;
         passphrase = await _askPassphrase(title: 'Şifreli Yedek Oluştur', required: true);
-        if (passphrase == null || passphrase.trim().length < 4) {
-          if (passphrase != null) _toast('Şifre en az 4 karakter olmalıdır.');
+        if (passphrase == null || passphrase.trim().length < 6) {
+          if (passphrase != null) _toast('Şifre en az 6 karakter olmalıdır.');
           return;
         }
       }
       final content = await widget.controller.exportBackupJson(passphrase: passphrase);
       final dir = await getTemporaryDirectory();
+      await _pruneStaleTempExports(dir);
       final suffix = encrypted ? 'sifreli' : 'yedek';
       final file = File('${dir.path}/kaza_takip_${suffix}_${DateTime.now().millisecondsSinceEpoch}.json');
       await file.writeAsString(content);
@@ -121,9 +170,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _exportCsv() async {
     try {
-      final csv = await widget.controller.exportCsvString();
+      final exportPlain = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('CSV Gizlilik Uyarısı', style: TextStyle(fontWeight: FontWeight.w800)),
+          content: const Text(
+            'Düz CSV dosyası şifresizdir ve namaz/not kayıtlarınızı açık metin olarak içerir. Şifreli CSV mi yoksa düz CSV mi dışa aktarmak istersiniz?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('İptal'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop('plain'),
+              child: const Text('Düz CSV'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop('encrypted'),
+              child: const Text('Şifreli CSV'),
+            ),
+          ],
+        ),
+      );
+      if (exportPlain == null) return;
+
+      String? passphrase;
+      if (exportPlain == 'encrypted') {
+        passphrase = await _askPassphrase(title: 'Şifreli CSV Parolası', required: true);
+        if (passphrase == null || passphrase.trim().length < 6) {
+          if (passphrase != null) _toast('Şifre en az 6 karakter olmalıdır.');
+          return;
+        }
+      }
+
+      final csv = await widget.controller.exportCsvString(passphrase: passphrase);
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/kaza_takip_${DateTime.now().millisecondsSinceEpoch}.csv');
+      await _pruneStaleTempExports(dir);
+      final ext = exportPlain == 'encrypted' ? 'csv.json' : 'csv';
+      final file = File('${dir.path}/kaza_takip_${DateTime.now().millisecondsSinceEpoch}.$ext');
       await file.writeAsString(csv);
       await Share.shareXFiles([XFile(file.path)], text: 'Kaza Namazı CSV dışa aktarımı');
     } catch (e) {
@@ -151,6 +236,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'Birleştirildi: +${result.addedMarks} yeni, ${result.updatedMarks} güncel, ${result.mergedNotes} not, ${result.mergedFreezes} dondurma.',
         );
       } else {
+        final confirmed = await _confirmAction(
+          title: 'Tam Geri Yükleme Onayı',
+          message:
+              'Bu işlem mevcut kaza kayıtlarınızın, notlarınızın ve seri dondurmalarınızın üzerine seçilen yedeği yazacaktır. Emin misiniz?',
+          confirmLabel: 'Evet, Geri Yükle',
+        );
+        if (!confirmed) return;
         await widget.controller.restoreBackupJson(raw, passphrase: passphrase);
         _toast('Yedek tamamen geri yüklendi.');
       }

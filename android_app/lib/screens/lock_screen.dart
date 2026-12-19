@@ -46,9 +46,12 @@ class _LockScreenState extends State<LockScreen> {
     });
     final ok = await widget.controller.unlockWithPin(pin);
     if (!ok && mounted) {
+      final waitSec = await widget.controller.remainingPinLockoutSeconds();
       setState(() {
         _checking = false;
-        _error = 'PIN hatalı. Tekrar deneyin.';
+        _error = waitSec > 0
+            ? 'Çok fazla hatalı deneme. $waitSec sn sonra tekrar deneyin.'
+            : 'PIN hatalı. Tekrar deneyin.';
         _pinCtrl.clear();
       });
     }

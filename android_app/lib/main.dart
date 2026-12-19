@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'screens/decoy_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/lock_screen.dart';
+import 'screens/messages_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/stats_screen.dart';
 import 'services/quick_bridge_service.dart';
@@ -165,6 +166,7 @@ class _RootShellState extends State<_RootShell> {
     final pages = [
       HomeScreen(controller: widget.controller),
       StatsScreen(controller: widget.controller),
+      MessagesScreen(controller: widget.controller),
       SettingsScreen(controller: widget.controller),
     ];
 
@@ -173,37 +175,48 @@ class _RootShellState extends State<_RootShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Semantics(
               label: 'Çizelge sekmesi',
-              child: Icon(Icons.grid_view_outlined),
+              child: const Icon(Icons.grid_view_outlined),
             ),
             selectedIcon: Semantics(
               label: 'Çizelge sekmesi seçili',
-              child: Icon(Icons.grid_view),
+              child: const Icon(Icons.grid_view),
             ),
             label: 'Çizelge',
           ),
           NavigationDestination(
             icon: Semantics(
               label: 'İstatistik sekmesi',
-              child: Icon(Icons.bar_chart_outlined),
+              child: const Icon(Icons.bar_chart_outlined),
             ),
             selectedIcon: Semantics(
               label: 'İstatistik sekmesi seçili',
-              child: Icon(Icons.bar_chart),
+              child: const Icon(Icons.bar_chart),
             ),
             label: 'İstatistik',
           ),
           NavigationDestination(
             icon: Semantics(
+              label: 'Mesajlar sekmesi',
+              child: const Icon(Icons.forum_outlined),
+            ),
+            selectedIcon: Semantics(
+              label: 'Mesajlar sekmesi seçili',
+              child: const Icon(Icons.forum),
+            ),
+            label: 'Mesajlar',
+          ),
+          NavigationDestination(
+            icon: Semantics(
               label: 'Ayarlar sekmesi',
-              child: Icon(Icons.settings_outlined),
+              child: const Icon(Icons.settings_outlined),
             ),
             selectedIcon: Semantics(
               label: 'Ayarlar sekmesi seçili',
-              child: Icon(Icons.settings),
+              child: const Icon(Icons.settings),
             ),
             label: 'Ayarlar',
           ),

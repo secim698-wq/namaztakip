@@ -336,6 +336,8 @@ class CalculationService {
     return DateTime(y, m, d);
   }
 
+  static DateTime _toUtcDay(DateTime dt) => DateTime.utc(dt.year, dt.month, dt.day);
+
   static ({int current, int best}) _computeStreaks({
     required Set<DateTime> activeDays,
     required Set<DateTime> frozenDays,
@@ -343,8 +345,10 @@ class CalculationService {
   }) {
     if (activeDays.isEmpty) return (current: 0, best: 0);
 
-    final bridged = <DateTime>{...activeDays, ...frozenDays};
-    final sortedActive = activeDays.toList()..sort();
+    final utcActive = activeDays.map(_toUtcDay).toSet();
+    final utcFrozen = frozenDays.map(_toUtcDay).toSet();
+    final bridged = <DateTime>{...utcActive, ...utcFrozen};
+    final sortedActive = utcActive.toList()..sort();
 
     int best = 1;
     int run = 1;
@@ -357,7 +361,7 @@ class CalculationService {
       } else if (diff > 1) {
         bool allFrozen = true;
         for (int step = 1; step < diff; step += 1) {
-          if (!frozenDays.contains(prev.add(Duration(days: step)))) {
+          if (!utcFrozen.contains(prev.add(Duration(days: step)))) {
             allFrozen = false;
             break;
           }
@@ -367,19 +371,19 @@ class CalculationService {
       if (run > best) best = run;
     }
 
-    final today = DateTime(now.year, now.month, now.day);
+    final today = _toUtcDay(now);
     final yesterday = today.subtract(const Duration(days: 1));
     int current = 0;
     DateTime? cursor;
 
-    if (activeDays.contains(today)) {
+    if (utcActive.contains(today)) {
       cursor = today;
     } else if (bridged.contains(yesterday)) {
       cursor = yesterday;
     }
 
     while (cursor != null && bridged.contains(cursor)) {
-      if (activeDays.contains(cursor)) {
+      if (utcActive.contains(cursor)) {
         current += 1;
       }
       final prev = cursor.subtract(const Duration(days: 1));

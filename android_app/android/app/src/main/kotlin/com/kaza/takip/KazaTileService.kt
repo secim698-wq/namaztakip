@@ -11,11 +11,19 @@ class KazaTileService : TileService() {
         super.onStartListening()
         val tile = qsTile ?: return
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val remaining = prefs.getInt(MainActivity.KEY_REMAINING_DAYS, 667)
-        val nextDay = prefs.getInt(MainActivity.KEY_NEXT_DAY, 1)
-        tile.label = "Kaza: $remaining gün"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = "Sıradaki: Gün $nextDay"
+        val privacyLocked = prefs.getBoolean(MainActivity.KEY_PRIVACY_LOCKED, false)
+        if (privacyLocked) {
+            tile.label = "Günlük Notlar"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = "Gizli mod"
+            }
+        } else {
+            val remaining = prefs.getInt(MainActivity.KEY_REMAINING_DAYS, 667)
+            val nextDay = prefs.getInt(MainActivity.KEY_NEXT_DAY, 1)
+            tile.label = "Kaza: $remaining gün"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = "Sıradaki: Gün $nextDay"
+            }
         }
         tile.state = Tile.STATE_ACTIVE
         tile.updateTile()

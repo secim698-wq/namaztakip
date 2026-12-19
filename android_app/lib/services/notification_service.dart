@@ -141,17 +141,20 @@ class NotificationService {
       ),
     );
 
-    final dailyBody = dayProfile != null
-        ? '${dayProfile.label}: ${dayProfile.reminderMessage}'
-        : 'Bugünkü ${settings.dailyTarget}\'lü kaza hedefinizi işaretlemeyi unutmayın.';
+    final maskPrivacy = settings.hideIdentityInPrivacy &&
+        (settings.pinLockEnabled || settings.biometricEnabled);
+    final safeTitle = maskPrivacy ? 'Günlük Hatırlatma' : 'Kaza Namazı Takip';
+    final dailyBody = maskPrivacy
+        ? 'Yeni bildirimin var.'
+        : (dayProfile != null
+            ? '${dayProfile.label}: ${dayProfile.reminderMessage}'
+            : 'Bugünkü ${settings.dailyTarget}\'lü kaza hedefinizi işaretlemeyi unutmayın.');
 
     try {
       if (settings.reminderMode == ReminderMode.daily) {
         await _plugin.zonedSchedule(
           _dailyId,
-          settings.hideIdentityInPrivacy && (settings.pinLockEnabled || settings.biometricEnabled)
-              ? 'Günlük Hatırlatma'
-              : 'Kaza Namazı Takip',
+          safeTitle,
           dailyBody,
           _nextInstanceOfTime(settings.dailyReminderHour, settings.dailyReminderMinute),
           details,
@@ -168,12 +171,13 @@ class NotificationService {
 
       int count = 0;
       for (final item in _prayerSchedule) {
+        final itemBody = maskPrivacy
+            ? 'Yeni bildirimin var.'
+            : (dayProfile != null ? '${item.$2} · ${dayProfile.label}' : item.$2);
         await _plugin.zonedSchedule(
           item.$1,
-          settings.hideIdentityInPrivacy && (settings.pinLockEnabled || settings.biometricEnabled)
-              ? 'Günlük Hatırlatma'
-              : 'Kaza Vakti Hatırlatması',
-          dayProfile != null ? '${item.$2} · ${dayProfile.label}' : item.$2,
+          maskPrivacy ? 'Günlük Hatırlatma' : 'Kaza Vakti Hatırlatması',
+          itemBody,
           _nextInstanceOfTime(item.$3, item.$4),
           details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -194,6 +198,48 @@ class NotificationService {
         message: 'Bildirim zamanlaması sırasında cihaz kısıtı oluştu.',
       );
     }
+  }
+
+  /// Returns true when [hour] (0-23) falls within the configured quiet hours window.
+  /// Supports overnight ranges such as 23 -> 7.
+  static bool isInQuietHours({
+    required int hour,
+    required int quietStartHour,
+    required int quietEndHour,
+  }) {
+    final h = hour.clamp(0, 23);
+    final start = quietStartHour.clamp(0, 23);
+    final end = quietEndHour.clamp(0, 23);
+    if (start == end) return false;
+    if (start < end) return h >= start && h < end;
+    return h >= start || h < end;
+  }
+
+  /// Shows a privacy-safe encrypted message arrival notification without exposing plaintext.
+  Future<void> showMessageArrivalNotification({
+    required int notificationId,
+    required bool hideIdentity,
+  }) async {
+    await initialize();
+    if (!_initialized) return;
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'kaza_messages',
+        hideIdentity ? 'Genel Bildirimler' : 'Güvenli Mesajlar',
+        channelDescription: 'Uçtan uca şifreli yeni mesaj bildirimleri',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+        visibility: NotificationVisibility.private,
+      ),
+    );
+    await _plugin.show(
+      notificationId,
+      hideIdentity ? 'Günlük Notlar' : 'Kaza Namazı Takip',
+      hideIdentity
+          ? 'Yeni bildirimin var.'
+          : 'Kaza Namazı Takip — Yeni bildirimin var.',
+      details,
+    );
   }
 
   tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {

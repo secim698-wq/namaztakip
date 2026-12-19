@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
         const val KEY_ACCENT_HEX = "accent_hex"
         const val KEY_PENDING_DAYS = "pending_complete_days"
         const val KEY_SECURE_WINDOW = "secure_window_enabled"
+        const val KEY_PRIVACY_LOCKED = "privacy_locked"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +67,10 @@ class MainActivity : FlutterFragmentActivity() {
                         editor.putInt(KEY_PERCENT, call.argument<Int>("percent") ?: 0)
                         editor.putLong(KEY_ACCENT_HEX, (call.argument<Number>("accentHex") ?: 0xFF881337L).toLong())
                         editor.putBoolean(KEY_SECURE_WINDOW, secureEnabled)
+                        editor.putBoolean(
+                            KEY_PRIVACY_LOCKED,
+                            call.argument<Boolean>("privacyLocked") ?: false
+                        )
                         editor.apply()
 
                         applySecureFlag(secureEnabled)
@@ -83,7 +88,7 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "setSecureWindow" -> {
-                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val enabled = call.argument<Boolean>("enabled") ?: true
                         prefs.edit().putBoolean(KEY_SECURE_WINDOW, enabled).apply()
                         applySecureFlag(enabled)
                         result.success(true)

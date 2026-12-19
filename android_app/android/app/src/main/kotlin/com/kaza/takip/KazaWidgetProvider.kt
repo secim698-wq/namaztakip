@@ -27,6 +27,9 @@ class KazaWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_QUICK_COMPLETE) {
             val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(MainActivity.KEY_PRIVACY_LOCKED, false)) {
+                return
+            }
             val nextDay = prefs.getInt(MainActivity.KEY_NEXT_DAY, 1)
             val completed = prefs.getInt(MainActivity.KEY_COMPLETED_DAYS, 0)
             val total = prefs.getInt(MainActivity.KEY_TOTAL_DAYS, 667).coerceAtLeast(1)
@@ -67,11 +70,8 @@ class KazaWidgetProvider : AppWidgetProvider() {
         val percent = prefs.getInt(MainActivity.KEY_PERCENT, 0)
         val streak = prefs.getInt(MainActivity.KEY_STREAK_DAYS, 0)
 
+        val privacyLocked = prefs.getBoolean(MainActivity.KEY_PRIVACY_LOCKED, false)
         val views = RemoteViews(context.packageName, R.layout.kaza_widget)
-        views.setTextViewText(R.id.widget_title, title)
-        views.setTextViewText(R.id.widget_subtitle, "$completed / $total gün · %$percent · Seri $streak")
-        views.setProgressBar(R.id.widget_progress, 100, percent, false)
-        views.setTextViewText(R.id.widget_complete_btn, "Gün $nextDay Seti Tamamla")
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -84,16 +84,29 @@ class KazaWidgetProvider : AppWidgetProvider() {
         )
         views.setOnClickPendingIntent(R.id.widget_root, launchPending)
 
-        val quickIntent = Intent(context, KazaWidgetProvider::class.java).apply {
-            action = ACTION_QUICK_COMPLETE
+        if (privacyLocked) {
+            views.setTextViewText(R.id.widget_title, "Günlük Notlar")
+            views.setTextViewText(R.id.widget_subtitle, "İçeriği görmek için kilidi açın")
+            views.setProgressBar(R.id.widget_progress, 100, 0, false)
+            views.setTextViewText(R.id.widget_complete_btn, "Uygulamayı Aç")
+            views.setOnClickPendingIntent(R.id.widget_complete_btn, launchPending)
+        } else {
+            views.setTextViewText(R.id.widget_title, title)
+            views.setTextViewText(R.id.widget_subtitle, "$completed / $total gün · %$percent · Seri $streak")
+            views.setProgressBar(R.id.widget_progress, 100, percent, false)
+            views.setTextViewText(R.id.widget_complete_btn, "Gün $nextDay Seti Tamamla")
+
+            val quickIntent = Intent(context, KazaWidgetProvider::class.java).apply {
+                action = ACTION_QUICK_COMPLETE
+            }
+            val quickPending = PendingIntent.getBroadcast(
+                context,
+                1,
+                quickIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_complete_btn, quickPending)
         }
-        val quickPending = PendingIntent.getBroadcast(
-            context,
-            1,
-            quickIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_complete_btn, quickPending)
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }

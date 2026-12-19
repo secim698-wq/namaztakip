@@ -22,6 +22,9 @@ class DatabaseHelper implements KazaRepository {
     _database = await openDatabase(
       fullPath,
       version: _dbVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -426,6 +429,7 @@ class DatabaseHelper implements KazaRepository {
     }
   }
 
+  @override
   Future<DebtSettings> loadSettings() async {
     final db = await database;
     final rows = await db.query('settings', where: 'id = ?', whereArgs: [1]);
@@ -437,6 +441,7 @@ class DatabaseHelper implements KazaRepository {
     return DebtSettings.fromMap(rows.first);
   }
 
+  @override
   Future<void> saveSettings(DebtSettings settings) async {
     final db = await database;
     await db.insert(
@@ -446,6 +451,7 @@ class DatabaseHelper implements KazaRepository {
     );
   }
 
+  @override
   Future<Map<String, PrayerMark>> loadAllMarks() async {
     final db = await database;
     final rows = await db.query('prayer_marks');
@@ -458,6 +464,7 @@ class DatabaseHelper implements KazaRepository {
   }
 
   /// Indexed aggregation for fast lazy-loading & filtering over 2000+ days (10,000+ prayers).
+  @override
   Future<Map<int, int>> loadMarksCountByDay() async {
     final db = await database;
     final rows = await db.rawQuery(
@@ -473,6 +480,7 @@ class DatabaseHelper implements KazaRepository {
   }
 
   /// Windowed lazy loader for rendering a specific range of tracking days.
+  @override
   Future<Map<String, PrayerMark>> loadMarksForDayRange(int startDay, int endDay) async {
     final db = await database;
     final rows = await db.query(
@@ -566,12 +574,14 @@ class DatabaseHelper implements KazaRepository {
     }
   }
 
+  @override
   Future<Set<String>> loadStreakFreezes() async {
     final db = await database;
     final rows = await db.query('streak_freezes');
     return rows.map((r) => r['date_key'] as String).toSet();
   }
 
+  @override
   Future<bool> toggleStreakFreeze(String dateKey) async {
     final db = await database;
     final existing = await db.query(
@@ -594,6 +604,7 @@ class DatabaseHelper implements KazaRepository {
     return true;
   }
 
+  @override
   Future<List<HistoryEntry>> loadHistory({int limit = 100}) async {
     final db = await database;
     final rows = await db.query(
@@ -605,6 +616,7 @@ class DatabaseHelper implements KazaRepository {
   }
 
   /// Toggles a single box and records an undoable snapshot in action_history.
+  @override
   Future<void> toggleMark({
     required int dayNumber,
     required PrayerType prayer,
@@ -664,6 +676,7 @@ class DatabaseHelper implements KazaRepository {
   }
 
   /// Marks all remaining boxes of a given day (e.g. "3'lü seti tamamla").
+  @override
   Future<void> completeDaySet({
     required int dayNumber,
     required List<PrayerType> prayers,
@@ -870,6 +883,7 @@ class DatabaseHelper implements KazaRepository {
   }
 
   /// Clears all marks of a specific day (undoable).
+  @override
   Future<void> clearDayMarks(int dayNumber) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -969,11 +983,23 @@ class DatabaseHelper implements KazaRepository {
     );
   }
 
+  @override
   Future<void> recordBackupCompleted() async {
     final current = await loadSettings();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await saveSettings(
-      current.copyWith(lastBackupEpochMs: DateTime.now().millisecondsSinceEpoch),
+      current.copyWith(lastBackupEpochMs: now),
     );
+    final db = await database;
+    final marksCount = await db.rawQuery('SELECT COUNT(*) AS cnt FROM prayer_marks');
+    final recordCount = ((marksCount.first['cnt'] as num?)?.toInt()) ?? 0;
+    await db.insert('backup_metadata', {
+      'format_version': 5,
+      'kdf_algorithm': 'pbkdf2-hmac-sha256',
+      'cipher_algorithm': 'sha256-ctr-hmac-sha256',
+      'created_at': now,
+      'record_count': recordCount,
+    });
   }
 
   @override
@@ -991,7 +1017,7 @@ class DatabaseHelper implements KazaRepository {
     );
 
     final payload = {
-      'schema_version': 4,
+      'schema_version': 5,
       'exported_at': DateTime.now().toIso8601String(),
       'verification_code': verification.shortCode,
       'verification_sha256': verification.fingerprint,
@@ -1012,6 +1038,7 @@ class DatabaseHelper implements KazaRepository {
     return BackupCryptoService.buildCsv(marks: marks, notes: notes);
   }
 
+  @override
   Future<void> restoreBackupJson(String jsonString) async {
     final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
     final db = await database;
@@ -1069,6 +1096,25 @@ class DatabaseHelper implements KazaRepository {
             createdAtEpochMs: entry.createdAtEpochMs,
           ).toMap(),
         );
+      }
+
+      if (decoded['saved_simulations'] is List<dynamic>) {
+        await txn.delete('saved_simulations');
+        for (final rawSim in (decoded['saved_simulations'] as List<dynamic>)) {
+          if (rawSim is! Map<String, dynamic>) continue;
+          final sim = SavedSimulation.fromMap(rawSim);
+          await txn.insert(
+            'saved_simulations',
+            SavedSimulation(
+              label: sim.label,
+              totalDebtDays: sim.totalDebtDays,
+              dailyTarget: sim.dailyTarget,
+              extraPrayersPerDay: sim.extraPrayersPerDay,
+              estimatedFinishIso: sim.estimatedFinishIso,
+              createdAtEpochMs: sim.createdAtEpochMs,
+            ).toMap(),
+          );
+        }
       }
     });
   }

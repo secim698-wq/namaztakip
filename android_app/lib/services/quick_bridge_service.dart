@@ -11,13 +11,14 @@ class QuickBridgeService {
   Future<void> syncWidgetState({
     required DebtSettings settings,
     required DebtSummary summary,
+    bool privacyLocked = false,
   }) async {
     if (kIsWeb) return;
     try {
-      final displayTitle = settings.hideIdentityInPrivacy &&
-              (settings.pinLockEnabled || settings.biometricEnabled)
-          ? 'Günlük Takip'
-          : settings.customAppTitle;
+      final maskWidget = privacyLocked ||
+          (settings.hideIdentityInPrivacy &&
+              (settings.pinLockEnabled || settings.biometricEnabled));
+      final displayTitle = maskWidget ? 'Günlük Notlar' : settings.customAppTitle;
       final accentHex = settings.customAccentHex ?? settings.activePenColorHex;
       await _channel.invokeMethod('updateWidget', {
         'title': displayTitle,
@@ -30,8 +31,8 @@ class QuickBridgeService {
         'streakDays': summary.currentStreakDays,
         'percent': summary.completionPercent.round(),
         'accentHex': accentHex,
-        'secureWindowEnabled':
-            settings.secureScreenEnabled && (settings.pinLockEnabled || settings.biometricEnabled),
+        'privacyLocked': maskWidget,
+        'secureWindowEnabled': settings.secureScreenEnabled,
       });
     } on MissingPluginException {
       return;

@@ -35,7 +35,6 @@
             android:label="Kaza Takip Widget">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.kaza.takip.ACTION_QUICK_COMPLETE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

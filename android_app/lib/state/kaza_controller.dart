@@ -92,15 +92,17 @@ class KazaController extends ChangeNotifier {
     }
 
     _recomputeSummary();
-    await _quickBridge.syncWidgetState(settings: settings, summary: summary!);
+    await _quickBridge.syncWidgetState(
+      settings: settings,
+      summary: summary!,
+      privacyLocked: isLocked || isDecoyActive,
+    );
     isLoading = false;
     notifyListeners();
   }
 
   Future<void> _syncSecureWindow() async {
-    final shouldSecure = isLocked ||
-        isDecoyActive ||
-        (settings.secureScreenEnabled && (settings.pinLockEnabled || settings.biometricEnabled));
+    final shouldSecure = isLocked || isDecoyActive || settings.secureScreenEnabled;
     await _quickBridge.setSecureWindow(shouldSecure);
   }
 
@@ -121,7 +123,11 @@ class KazaController extends ChangeNotifier {
     history = await _repo.loadHistory();
     savedSimulations = await _repo.loadSavedSimulations();
     _recomputeSummary();
-    await _quickBridge.syncWidgetState(settings: settings, summary: summary!);
+    await _quickBridge.syncWidgetState(
+      settings: settings,
+      summary: summary!,
+      privacyLocked: isLocked || isDecoyActive,
+    );
     notifyListeners();
   }
 
@@ -138,12 +144,26 @@ class KazaController extends ChangeNotifier {
   void exitDecoyToLockScreen() {
     isDecoyActive = false;
     _syncSecureWindow();
+    if (summary != null) {
+      _quickBridge.syncWidgetState(
+        settings: settings,
+        summary: summary!,
+        privacyLocked: isLocked,
+      );
+    }
     notifyListeners();
   }
 
   void enterDecoyScreen() {
     isDecoyActive = true;
     _syncSecureWindow();
+    if (summary != null) {
+      _quickBridge.syncWidgetState(
+        settings: settings,
+        summary: summary!,
+        privacyLocked: true,
+      );
+    }
     notifyListeners();
   }
 
@@ -152,6 +172,13 @@ class KazaController extends ChangeNotifier {
       isLocked = true;
       isDecoyActive = settings.decoyModeEnabled;
       _syncSecureWindow();
+      if (summary != null) {
+        _quickBridge.syncWidgetState(
+          settings: settings,
+          summary: summary!,
+          privacyLocked: true,
+        );
+      }
       notifyListeners();
     }
   }
@@ -340,12 +367,23 @@ class KazaController extends ChangeNotifier {
     await updateSettings(settings.copyWith(pinLockEnabled: false));
   }
 
+  Future<int> remainingPinLockoutSeconds() {
+    return _security.remainingLockoutSeconds();
+  }
+
   Future<bool> unlockWithPin(String pin) async {
     final ok = await _security.verifyPin(pin);
     if (ok) {
       isLocked = false;
       isDecoyActive = false;
       await _syncSecureWindow();
+      if (summary != null) {
+        await _quickBridge.syncWidgetState(
+          settings: settings,
+          summary: summary!,
+          privacyLocked: false,
+        );
+      }
       notifyListeners();
     }
     return ok;
@@ -357,6 +395,13 @@ class KazaController extends ChangeNotifier {
       isLocked = false;
       isDecoyActive = false;
       await _syncSecureWindow();
+      if (summary != null) {
+        await _quickBridge.syncWidgetState(
+          settings: settings,
+          summary: summary!,
+          privacyLocked: false,
+        );
+      }
       notifyListeners();
     }
     return ok;
