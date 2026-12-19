@@ -1,0 +1,7 @@
+-keep class com.kaza.takip.KazaWidgetProvider { *; }
+-keep class com.kaza.takip.KazaTileService { *; }
+-keep class com.dexterous.** { *; }
+-dontwarn com.dexterous.**
+-keep class androidx.biometric.** { *; }
+-keep class io.flutter.plugins.localauth.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod

@@ -122,17 +122,23 @@ export function TodayView({
         {/* Single-track progress bar */}
         <div className="mt-5 h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
           <div
-            className="h-full rounded-full bg-[#135E4B] dark:bg-[#34A88B] transition-all duration-200"
+            className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
             style={{ width: `${Math.min(100, pct)}%` }}
           />
         </div>
 
-        {/* Clean 2+1 mobile / 3-col desktop metrics row below progress */}
-        <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800/80 grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5">
+        {/* Clean 2x2 mobile / 4-col desktop metrics row below progress */}
+        <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800/80 grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
           <div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">{t.dailyGoal}</p>
             <p className="mt-0.5 text-lg sm:text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
               {todayDone} / {state.dailyGoal}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">{t.phaseGoal}</p>
+            <p className="mt-0.5 text-lg sm:text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {Math.min(200, Math.floor(doneTotal / 6))} / 200
             </p>
           </div>
           <div>
@@ -143,7 +149,7 @@ export function TodayView({
               {pace14} / {locale === 'tr' ? 'gün' : 'day'}
             </p>
           </div>
-          <div className="col-span-2 sm:col-span-1">
+          <div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">{t.estimatedFinish}</p>
             <p className="mt-0.5 text-lg sm:text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
               {estDays === null ? t.noPaceYet : `${estDays.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} ${t.daysLeft}`}
@@ -158,7 +164,7 @@ export function TodayView({
         <button
           type="button"
           onClick={() => handleBulk(1, locale === 'tr' ? '1 Günlük Toplu Düşüm' : '1-Day Bulk Deduction')}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#135E4B] dark:bg-[#238068] text-white text-sm font-medium hover:opacity-90 active:scale-[0.98] transition whitespace-nowrap shrink-0 cursor-pointer"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 active:scale-[0.98] transition whitespace-nowrap shrink-0 cursor-pointer"
         >
           {t.bulkDay}
         </button>
@@ -203,7 +209,7 @@ export function TodayView({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#135E4B] dark:bg-[#34A88B] transition-all duration-200"
+                      className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
                       style={{ width: `${rowPct}%` }}
                     />
                   </div>
@@ -227,7 +233,7 @@ export function TodayView({
                     aria-label={`${labels[prayer]} +1 kaza tamamla`}
                     onClick={() => onApplyDelta({ [prayer]: 1 }, `${labels[prayer]} +1`)}
                     disabled={rem <= 0}
-                    className="min-h-[44px] min-w-[48px] px-3 rounded-xl bg-[#135E4B] dark:bg-[#238068] text-white text-sm font-medium flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                    className="min-h-[44px] min-w-[48px] px-3 rounded-xl bg-[var(--accent)] text-white text-sm font-medium flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span className="tabular-nums">1</span>

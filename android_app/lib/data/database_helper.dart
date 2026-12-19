@@ -1,0 +1,1216 @@
+import 'dart:convert';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import '../models/kaza_models.dart';
+import '../services/backup_crypto_service.dart';
+import '../services/calculation_service.dart';
+import 'repositories/kaza_repository.dart';
+
+class DatabaseHelper implements KazaRepository {
+  DatabaseHelper._();
+  static final DatabaseHelper instance = DatabaseHelper._();
+
+  static const String _dbName = 'kaza_namazi_takip.db';
+  static const int _dbVersion = 5;
+
+  Database? _database;
+
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    final dbPath = await getDatabasesPath();
+    final fullPath = p.join(dbPath, _dbName);
+    _database = await openDatabase(
+      fullPath,
+      version: _dbVersion,
+      onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
+    );
+    return _database!;
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        total_debt_days INTEGER NOT NULL DEFAULT 2000,
+        daily_target INTEGER NOT NULL DEFAULT 3,
+        phase_goal_days INTEGER NOT NULL DEFAULT 200,
+        include_vitir INTEGER NOT NULL DEFAULT 0,
+        theme TEXT NOT NULL DEFAULT 'rose',
+        large_text_mode INTEGER NOT NULL DEFAULT 0,
+        reminder_mode TEXT NOT NULL DEFAULT 'off',
+        daily_reminder_hour INTEGER NOT NULL DEFAULT 21,
+        daily_reminder_minute INTEGER NOT NULL DEFAULT 0,
+        biometric_enabled INTEGER NOT NULL DEFAULT 0,
+        pin_lock_enabled INTEGER NOT NULL DEFAULT 0,
+        active_pen_color INTEGER NOT NULL DEFAULT 4287107895,
+        start_date_iso TEXT NOT NULL DEFAULT '2026-01-01',
+        owner_name TEXT NOT NULL DEFAULT 'Nazdar',
+        sender_name TEXT NOT NULL DEFAULT '',
+        dedication_message TEXT NOT NULL DEFAULT 'Nazdar için hazırlandı. Her adımında yanında olmak dileğiyle, Allah kabul etsin.',
+        show_daily_quote INTEGER NOT NULL DEFAULT 1,
+        compact_three_col_mobile INTEGER NOT NULL DEFAULT 0,
+        custom_app_title TEXT NOT NULL DEFAULT 'Nazdar · Kaza Takip',
+        custom_accent_hex INTEGER,
+        show_gift_banner INTEGER NOT NULL DEFAULT 1,
+        lock_dedication INTEGER NOT NULL DEFAULT 0,
+        hide_identity_in_privacy INTEGER NOT NULL DEFAULT 1,
+        decoy_mode_enabled INTEGER NOT NULL DEFAULT 0,
+        haptic_enabled INTEGER NOT NULL DEFAULT 1,
+        sound_enabled INTEGER NOT NULL DEFAULT 0,
+        wide_boxes_mode INTEGER NOT NULL DEFAULT 0,
+        one_handed_mode INTEGER NOT NULL DEFAULT 0,
+        backup_reminder_days INTEGER NOT NULL DEFAULT 7,
+        last_backup_epoch_ms INTEGER NOT NULL DEFAULT 0,
+        weekly_goal_min_prayers INTEGER NOT NULL DEFAULT 75,
+        streak_freeze_allowance INTEGER NOT NULL DEFAULT 2,
+        debt_locked INTEGER NOT NULL DEFAULT 0,
+        auto_lock_timeout_seconds INTEGER NOT NULL DEFAULT 30,
+        secure_screen_enabled INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE prayer_marks (
+        day_number INTEGER NOT NULL,
+        prayer_id TEXT NOT NULL,
+        slot_index INTEGER NOT NULL,
+        color_hex INTEGER NOT NULL,
+        marked_at INTEGER NOT NULL,
+        PRIMARY KEY (day_number, prayer_id, slot_index)
+      )
+    ''');
+
+    await _createIndexes(db);
+
+    await db.execute('''
+      CREATE TABLE day_notes (
+        day_number INTEGER PRIMARY KEY,
+        note TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        tags TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE action_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action_type TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_history_created ON action_history(created_at DESC)',
+    );
+
+    await db.execute('''
+      CREATE TABLE streak_freezes (
+        date_key TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE saved_simulations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        total_debt_days INTEGER NOT NULL,
+        daily_target INTEGER NOT NULL,
+        extra_prayers_per_day INTEGER NOT NULL DEFAULT 0,
+        estimated_finish_iso TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_saved_sim_created ON saved_simulations(created_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_day_notes_tags ON day_notes(tags)',
+    );
+
+    await _createV5SecureEcosystemTables(db);
+    await db.insert('settings', const DebtSettings().toMap());
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'sender_name',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'dedication_message',
+        "TEXT NOT NULL DEFAULT 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.'",
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'show_daily_quote',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'compact_three_col_mobile',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+
+    if (oldVersion < 3) {
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'custom_app_title',
+        "TEXT NOT NULL DEFAULT 'Nazdar · Kaza Takip'",
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'custom_accent_hex',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'show_gift_banner',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'lock_dedication',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'hide_identity_in_privacy',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'decoy_mode_enabled',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'haptic_enabled',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'sound_enabled',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'wide_boxes_mode',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'one_handed_mode',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'backup_reminder_days',
+        'INTEGER NOT NULL DEFAULT 7',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'last_backup_epoch_ms',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'weekly_goal_min_prayers',
+        'INTEGER NOT NULL DEFAULT 75',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'streak_freeze_allowance',
+        'INTEGER NOT NULL DEFAULT 2',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'debt_locked',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+
+      await _createIndexes(db);
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_history_created ON action_history(created_at DESC)',
+      );
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS streak_freezes (
+          date_key TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL
+        )
+      ''');
+    }
+
+    if (oldVersion < 4) {
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'auto_lock_timeout_seconds',
+        'INTEGER NOT NULL DEFAULT 30',
+      );
+      await _addColumnIfMissing(
+        db,
+        'settings',
+        'secure_screen_enabled',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'day_notes',
+        'tags',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS saved_simulations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          label TEXT NOT NULL,
+          total_debt_days INTEGER NOT NULL,
+          daily_target INTEGER NOT NULL,
+          extra_prayers_per_day INTEGER NOT NULL DEFAULT 0,
+          estimated_finish_iso TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_saved_sim_created ON saved_simulations(created_at DESC)',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_day_notes_tags ON day_notes(tags)',
+      );
+    }
+    if (oldVersion < 5) {
+      await _createV5SecureEcosystemTables(db);
+    }
+  }
+
+  /// Non-destructive v5 tables for E2EE device pairing, encrypted message relay,
+  /// offline-first outbox/deduplication, sync cursors, and backup audit metadata.
+  Future<void> _createV5SecureEcosystemTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS paired_devices (
+        device_id TEXT PRIMARY KEY,
+        pair_id TEXT NOT NULL,
+        device_name TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        x25519_pub_b64 TEXT NOT NULL,
+        ed25519_pub_b64 TEXT NOT NULL,
+        fingerprint_hex TEXT NOT NULL,
+        trust_status TEXT NOT NULL,
+        key_version INTEGER NOT NULL DEFAULT 1,
+        paired_at INTEGER NOT NULL,
+        last_seen_at INTEGER,
+        revoked_at INTEGER
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS pairing_requests (
+        invitation_id TEXT PRIMARY KEY,
+        pair_id TEXT NOT NULL,
+        code_hash_hex TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS message_metadata (
+        msg_id TEXT PRIMARY KEY,
+        pair_id TEXT NOT NULL,
+        sender_device_id TEXT NOT NULL,
+        recipient_device_id TEXT NOT NULL,
+        sequence_number INTEGER NOT NULL,
+        key_version INTEGER NOT NULL,
+        direction TEXT NOT NULL,
+        status TEXT NOT NULL,
+        encrypted_envelope_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_msg_pair_seq ON message_metadata(pair_id, sequence_number)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS outbox_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        msg_id TEXT NOT NULL UNIQUE,
+        pair_id TEXT NOT NULL,
+        recipient_device_id TEXT NOT NULL,
+        encrypted_envelope_json TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        next_retry_at INTEGER NOT NULL,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        last_error_code TEXT,
+        status TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS processed_messages (
+        msg_id TEXT PRIMARY KEY,
+        pair_id TEXT NOT NULL,
+        sequence_number INTEGER NOT NULL,
+        processed_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_state (
+        pair_id TEXT PRIMARY KEY,
+        last_pull_at INTEGER,
+        last_sequence_seen INTEGER NOT NULL DEFAULT -1
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS backup_metadata (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        format_version INTEGER NOT NULL,
+        kdf_algorithm TEXT NOT NULL,
+        cipher_algorithm TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        record_count INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_marks_marked_at ON prayer_marks(marked_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_marks_day ON prayer_marks(day_number)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_marks_day_prayer ON prayer_marks(day_number, prayer_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_marks_prayer_day ON prayer_marks(prayer_id, day_number)',
+    );
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = cols.any((row) => row['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    }
+  }
+
+  Future<DebtSettings> loadSettings() async {
+    final db = await database;
+    final rows = await db.query('settings', where: 'id = ?', whereArgs: [1]);
+    if (rows.isEmpty) {
+      const defaults = DebtSettings();
+      await db.insert('settings', defaults.toMap());
+      return defaults;
+    }
+    return DebtSettings.fromMap(rows.first);
+  }
+
+  Future<void> saveSettings(DebtSettings settings) async {
+    final db = await database;
+    await db.insert(
+      'settings',
+      settings.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<String, PrayerMark>> loadAllMarks() async {
+    final db = await database;
+    final rows = await db.query('prayer_marks');
+    final map = <String, PrayerMark>{};
+    for (final row in rows) {
+      final mark = PrayerMark.fromMap(row);
+      map[mark.key] = mark;
+    }
+    return map;
+  }
+
+  /// Indexed aggregation for fast lazy-loading & filtering over 2000+ days (10,000+ prayers).
+  Future<Map<int, int>> loadMarksCountByDay() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT day_number, COUNT(*) AS cnt FROM prayer_marks GROUP BY day_number',
+    );
+    final result = <int, int>{};
+    for (final row in rows) {
+      final day = (row['day_number'] as num).toInt();
+      final count = (row['cnt'] as num).toInt();
+      result[day] = count;
+    }
+    return result;
+  }
+
+  /// Windowed lazy loader for rendering a specific range of tracking days.
+  Future<Map<String, PrayerMark>> loadMarksForDayRange(int startDay, int endDay) async {
+    final db = await database;
+    final rows = await db.query(
+      'prayer_marks',
+      where: 'day_number BETWEEN ? AND ?',
+      whereArgs: [startDay, endDay],
+    );
+    final map = <String, PrayerMark>{};
+    for (final row in rows) {
+      final mark = PrayerMark.fromMap(row);
+      map[mark.key] = mark;
+    }
+    return map;
+  }
+
+  @override
+  Future<Map<int, DayNote>> loadAllNotes() async {
+    final db = await database;
+    final rows = await db.query('day_notes');
+    final map = <int, DayNote>{};
+    for (final row in rows) {
+      final note = DayNote.fromMap(row);
+      map[note.dayNumber] = note;
+    }
+    return map;
+  }
+
+  @override
+  Future<List<DayNote>> searchNotes({String? query, String? tag}) async {
+    final db = await database;
+    final clauses = <String>[];
+    final args = <Object?>[];
+    final trimmedQuery = (query ?? '').trim();
+    final trimmedTag = (tag ?? '').trim();
+
+    if (trimmedQuery.isNotEmpty) {
+      clauses.add('LOWER(note) LIKE ?');
+      args.add('%${trimmedQuery.toLowerCase()}%');
+    }
+    if (trimmedTag.isNotEmpty) {
+      clauses.add('LOWER(tags) LIKE ?');
+      args.add('%${trimmedTag.toLowerCase()}%');
+    }
+
+    final rows = await db.query(
+      'day_notes',
+      where: clauses.isEmpty ? null : clauses.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'updated_at DESC',
+    );
+    return rows.map(DayNote.fromMap).toList();
+  }
+
+  @override
+  Future<List<SavedSimulation>> loadSavedSimulations() async {
+    final db = await database;
+    final rows = await db.query(
+      'saved_simulations',
+      orderBy: 'created_at DESC',
+      limit: 50,
+    );
+    return rows.map(SavedSimulation.fromMap).toList();
+  }
+
+  @override
+  Future<void> saveSimulation(SavedSimulation simulation) async {
+    final db = await database;
+    await db.insert(
+      'saved_simulations',
+      simulation.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteSimulation(int id) async {
+    final db = await database;
+    await db.delete('saved_simulations', where: 'id = ?', whereArgs: [id]);
+  }
+
+  @override
+  Future<bool> verifyIntegrity() async {
+    try {
+      final db = await database;
+      final res = await db.rawQuery('PRAGMA integrity_check');
+      if (res.isEmpty) return false;
+      final value = res.first.values.first?.toString().toLowerCase();
+      return value == 'ok';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Set<String>> loadStreakFreezes() async {
+    final db = await database;
+    final rows = await db.query('streak_freezes');
+    return rows.map((r) => r['date_key'] as String).toSet();
+  }
+
+  Future<bool> toggleStreakFreeze(String dateKey) async {
+    final db = await database;
+    final existing = await db.query(
+      'streak_freezes',
+      where: 'date_key = ?',
+      whereArgs: [dateKey],
+    );
+    if (existing.isNotEmpty) {
+      await db.delete('streak_freezes', where: 'date_key = ?', whereArgs: [dateKey]);
+      return false;
+    }
+    await db.insert(
+      'streak_freezes',
+      {
+        'date_key': dateKey,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return true;
+  }
+
+  Future<List<HistoryEntry>> loadHistory({int limit = 100}) async {
+    final db = await database;
+    final rows = await db.query(
+      'action_history',
+      orderBy: 'id DESC',
+      limit: limit,
+    );
+    return rows.map(HistoryEntry.fromMap).toList();
+  }
+
+  /// Toggles a single box and records an undoable snapshot in action_history.
+  Future<void> toggleMark({
+    required int dayNumber,
+    required PrayerType prayer,
+    required int slotIndex,
+    required int colorHex,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        'prayer_marks',
+        where: 'day_number = ? AND prayer_id = ? AND slot_index = ?',
+        whereArgs: [dayNumber, prayer.id, slotIndex],
+      );
+
+      if (existing.isNotEmpty) {
+        final prev = PrayerMark.fromMap(existing.first);
+        await txn.delete(
+          'prayer_marks',
+          where: 'day_number = ? AND prayer_id = ? AND slot_index = ?',
+          whereArgs: [dayNumber, prayer.id, slotIndex],
+        );
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: 'toggle_off',
+            summary: 'Gün $dayNumber · ${prayer.label} ${slotIndex + 1}. kutu temizlendi',
+            payloadJson: jsonEncode({'previous': [prev.toMap()], 'added': []}),
+            createdAtEpochMs: now,
+          ).toMap(),
+        );
+      } else {
+        final mark = PrayerMark(
+          dayNumber: dayNumber,
+          prayer: prayer,
+          slotIndex: slotIndex,
+          colorHex: colorHex,
+          markedAtEpochMs: now,
+        );
+        await txn.insert(
+          'prayer_marks',
+          mark.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: 'toggle_on',
+            summary: 'Gün $dayNumber · ${prayer.label} ${slotIndex + 1}. kutu boyandı',
+            payloadJson: jsonEncode({'previous': [], 'added': [mark.toMap()]}),
+            createdAtEpochMs: now,
+          ).toMap(),
+        );
+      }
+    });
+  }
+
+  /// Marks all remaining boxes of a given day (e.g. "3'lü seti tamamla").
+  Future<void> completeDaySet({
+    required int dayNumber,
+    required List<PrayerType> prayers,
+    required int slotCount,
+    required int colorHex,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await db.transaction((txn) async {
+      final List<Map<String, dynamic>> added = [];
+
+      for (final prayer in prayers) {
+        for (int s = 0; s < slotCount; s += 1) {
+          final existing = await txn.query(
+            'prayer_marks',
+            where: 'day_number = ? AND prayer_id = ? AND slot_index = ?',
+            whereArgs: [dayNumber, prayer.id, s],
+          );
+          if (existing.isEmpty) {
+            final mark = PrayerMark(
+              dayNumber: dayNumber,
+              prayer: prayer,
+              slotIndex: s,
+              colorHex: colorHex,
+              markedAtEpochMs: now,
+            );
+            await txn.insert('prayer_marks', mark.toMap());
+            added.add(mark.toMap());
+          }
+        }
+      }
+
+      if (added.isNotEmpty) {
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: 'complete_day',
+            summary: 'Gün $dayNumber · ${added.length} vakit toplu tamamlandı',
+            payloadJson: jsonEncode({'previous': [], 'added': added}),
+            createdAtEpochMs: now,
+          ).toMap(),
+        );
+      }
+    });
+  }
+
+  /// Transactional bulk deduction across multiple tracking days with conflict/over-deduction guards.
+  @override
+  Future<BulkDeductionResult> bulkCompleteDays({
+    required List<int> dayNumbers,
+    required DebtSettings settings,
+    required List<PrayerType> prayers,
+    required int colorHex,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final full = settings.totalDebtDays ~/ settings.dailyTarget;
+    final rem = settings.totalDebtDays % settings.dailyTarget;
+    final maxDay = full + (rem > 0 ? 1 : 0);
+
+    int addedCount = 0;
+    int skippedExisting = 0;
+    int clampedOverDebt = 0;
+
+    await db.transaction((txn) async {
+      final added = <Map<String, dynamic>>[];
+      for (final day in dayNumbers) {
+        if (day < 1 || day > maxDay) {
+          clampedOverDebt += 1;
+          continue;
+        }
+        final slotCount = CalculationService.slotsRequiredForDay(
+          dayNumber: day,
+          settings: settings,
+          fullTrackingDays: full,
+          remainderDebtDays: rem,
+        );
+        for (final prayer in prayers) {
+          for (int s = 0; s < slotCount; s += 1) {
+            final existing = await txn.query(
+              'prayer_marks',
+              where: 'day_number = ? AND prayer_id = ? AND slot_index = ?',
+              whereArgs: [day, prayer.id, s],
+            );
+            if (existing.isNotEmpty) {
+              skippedExisting += 1;
+              continue;
+            }
+            final mark = PrayerMark(
+              dayNumber: day,
+              prayer: prayer,
+              slotIndex: s,
+              colorHex: colorHex,
+              markedAtEpochMs: now,
+            );
+            await txn.insert('prayer_marks', mark.toMap());
+            added.add(mark.toMap());
+            addedCount += 1;
+          }
+        }
+      }
+
+      if (added.isNotEmpty) {
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: 'bulk_days',
+            summary: '${dayNumbers.length} gün aralığında $addedCount vakit düşüldü',
+            payloadJson: jsonEncode({'previous': [], 'added': added}),
+            createdAtEpochMs: now,
+          ).toMap(),
+        );
+      }
+    });
+
+    return BulkDeductionResult(
+      addedMarksCount: addedCount,
+      skippedExistingCount: skippedExisting,
+      clampedOverDebtCount: clampedOverDebt,
+      summaryMessage:
+          '$addedCount yeni vakit düşüldü ($skippedExisting zaten işaretli, $clampedOverDebt borç dışı sınırlandı).',
+    );
+  }
+
+  /// Transactional single-prayer batch deduction scanning earliest unmarked slots.
+  @override
+  Future<BulkDeductionResult> bulkCompletePrayerAcrossDays({
+    required PrayerType prayer,
+    required int count,
+    required DebtSettings settings,
+    required int colorHex,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final full = settings.totalDebtDays ~/ settings.dailyTarget;
+    final rem = settings.totalDebtDays % settings.dailyTarget;
+    final maxDay = full + (rem > 0 ? 1 : 0);
+    final safeCount = count.clamp(1, 500);
+
+    int addedCount = 0;
+    int clampedOverDebt = 0;
+
+    await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'prayer_marks',
+        columns: ['day_number', 'slot_index'],
+        where: 'prayer_id = ?',
+        whereArgs: [prayer.id],
+      );
+      final markedSet = <String>{
+        for (final r in existingRows) '${r['day_number']}:${r['slot_index']}',
+      };
+
+      final added = <Map<String, dynamic>>[];
+      outer:
+      for (int d = 1; d <= maxDay; d += 1) {
+        final slotCount = CalculationService.slotsRequiredForDay(
+          dayNumber: d,
+          settings: settings,
+          fullTrackingDays: full,
+          remainderDebtDays: rem,
+        );
+        for (int s = 0; s < slotCount; s += 1) {
+          if (markedSet.contains('$d:$s')) continue;
+          final mark = PrayerMark(
+            dayNumber: d,
+            prayer: prayer,
+            slotIndex: s,
+            colorHex: colorHex,
+            markedAtEpochMs: now,
+          );
+          await txn.insert('prayer_marks', mark.toMap());
+          added.add(mark.toMap());
+          addedCount += 1;
+          if (addedCount >= safeCount) break outer;
+        }
+      }
+
+      if (addedCount < safeCount) {
+        clampedOverDebt = safeCount - addedCount;
+      }
+
+      if (added.isNotEmpty) {
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: 'bulk_prayer',
+            summary: '${prayer.label} · $addedCount vakit toplu düşüldü',
+            payloadJson: jsonEncode({'previous': [], 'added': added}),
+            createdAtEpochMs: now,
+          ).toMap(),
+        );
+      }
+    });
+
+    return BulkDeductionResult(
+      addedMarksCount: addedCount,
+      skippedExistingCount: 0,
+      clampedOverDebtCount: clampedOverDebt,
+      summaryMessage:
+          '${prayer.label} için $addedCount vakit düşüldü${clampedOverDebt > 0 ? " ($clampedOverDebt adet borç sınırı nedeniyle atlandı)" : ""}.',
+    );
+  }
+
+  /// Clears all marks of a specific day (undoable).
+  Future<void> clearDayMarks(int dayNumber) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'prayer_marks',
+        where: 'day_number = ?',
+        whereArgs: [dayNumber],
+      );
+      if (rows.isEmpty) return;
+      await txn.delete('prayer_marks', where: 'day_number = ?', whereArgs: [dayNumber]);
+      await txn.insert(
+        'action_history',
+        HistoryEntry(
+          actionType: 'clear_day',
+          summary: 'Gün $dayNumber · ${rows.length} kutu sıfırlandı',
+          payloadJson: jsonEncode({'previous': rows, 'added': []}),
+          createdAtEpochMs: now,
+        ).toMap(),
+      );
+    });
+  }
+
+  /// Undoes the latest recorded action atomically. When [maxAge] is provided,
+  /// entries older than the window are rejected to prevent accidental history rollback.
+  @override
+  Future<bool> undoLastAction({Duration? maxAge}) async {
+    final db = await database;
+    return db.transaction<bool>((txn) async {
+      final rows = await txn.query(
+        'action_history',
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+
+      final entry = HistoryEntry.fromMap(rows.first);
+      if (maxAge != null) {
+        final ageMs = DateTime.now().millisecondsSinceEpoch - entry.createdAtEpochMs;
+        if (ageMs > maxAge.inMilliseconds) {
+          return false;
+        }
+      }
+
+      final decoded = jsonDecode(entry.payloadJson) as Map<String, dynamic>;
+      final added = (decoded['added'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      final previous = (decoded['previous'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+
+      for (final m in added) {
+        await txn.delete(
+          'prayer_marks',
+          where: 'day_number = ? AND prayer_id = ? AND slot_index = ?',
+          whereArgs: [m['day_number'], m['prayer_id'], m['slot_index']],
+        );
+      }
+
+      for (final m in previous) {
+        await txn.insert(
+          'prayer_marks',
+          m,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      await txn.delete(
+        'action_history',
+        where: 'id = ?',
+        whereArgs: [entry.id],
+      );
+      return true;
+    });
+  }
+
+  @override
+  Future<void> saveNote(
+    int dayNumber,
+    String noteText, {
+    List<String> tags = const [],
+  }) async {
+    final db = await database;
+    final trimmed = noteText.trim();
+    if (trimmed.isEmpty && tags.isEmpty) {
+      await db.delete('day_notes', where: 'day_number = ?', whereArgs: [dayNumber]);
+      return;
+    }
+    await db.insert(
+      'day_notes',
+      DayNote(
+        dayNumber: dayNumber,
+        note: trimmed,
+        updatedAtEpochMs: DateTime.now().millisecondsSinceEpoch,
+        tags: tags,
+      ).toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> recordBackupCompleted() async {
+    final current = await loadSettings();
+    await saveSettings(
+      current.copyWith(lastBackupEpochMs: DateTime.now().millisecondsSinceEpoch),
+    );
+  }
+
+  @override
+  Future<String> exportBackupJson() async {
+    final settings = await loadSettings();
+    final marks = await loadAllMarks();
+    final notes = await loadAllNotes();
+    final history = await loadHistory(limit: 500);
+    final freezes = await loadStreakFreezes();
+    final simulations = await loadSavedSimulations();
+    final verification = BackupCryptoService.buildVerificationSummary(
+      settings: settings,
+      marks: marks,
+      notes: notes,
+    );
+
+    final payload = {
+      'schema_version': 4,
+      'exported_at': DateTime.now().toIso8601String(),
+      'verification_code': verification.shortCode,
+      'verification_sha256': verification.fingerprint,
+      'settings': settings.toMap(),
+      'marks': marks.values.map((m) => m.toMap()).toList(),
+      'notes': notes.values.map((n) => n.toMap()).toList(),
+      'streak_freezes': freezes.toList()..sort(),
+      'saved_simulations': simulations.map((s) => s.toMap()).toList(),
+      'history': history.map((h) => h.toMap()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  @override
+  Future<String> exportCsvString() async {
+    final marks = await loadAllMarks();
+    final notes = await loadAllNotes();
+    return BackupCryptoService.buildCsv(marks: marks, notes: notes);
+  }
+
+  Future<void> restoreBackupJson(String jsonString) async {
+    final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
+    final db = await database;
+
+    await db.transaction((txn) async {
+      await txn.delete('prayer_marks');
+      await txn.delete('day_notes');
+      await txn.delete('action_history');
+      await txn.delete('streak_freezes');
+
+      if (decoded['settings'] is Map<String, dynamic>) {
+        final settings = DebtSettings.fromMap(decoded['settings'] as Map<String, dynamic>);
+        await txn.insert(
+          'settings',
+          settings.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      for (final rawMark in (decoded['marks'] as List<dynamic>? ?? [])) {
+        await txn.insert(
+          'prayer_marks',
+          PrayerMark.fromMap(rawMark as Map<String, dynamic>).toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      for (final rawNote in (decoded['notes'] as List<dynamic>? ?? [])) {
+        await txn.insert(
+          'day_notes',
+          DayNote.fromMap(rawNote as Map<String, dynamic>).toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final rawFreeze in (decoded['streak_freezes'] as List<dynamic>? ?? [])) {
+        if (rawFreeze is String && rawFreeze.isNotEmpty) {
+          await txn.insert(
+            'streak_freezes',
+            {'date_key': rawFreeze, 'created_at': now},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+
+      for (final rawHist in (decoded['history'] as List<dynamic>? ?? [])) {
+        final entry = HistoryEntry.fromMap(rawHist as Map<String, dynamic>);
+        await txn.insert(
+          'action_history',
+          HistoryEntry(
+            actionType: entry.actionType,
+            summary: entry.summary,
+            payloadJson: entry.payloadJson,
+            createdAtEpochMs: entry.createdAtEpochMs,
+          ).toMap(),
+        );
+      }
+    });
+  }
+
+  /// Non-destructive cross-device diff merge: validates records, keeps newer timestamps,
+  /// deterministically resolves ties, and unions missing marks/notes/tags/freezes/simulations.
+  @override
+  Future<MergeResult> mergeBackupJson(String jsonString) async {
+    final decodedRaw = jsonDecode(jsonString);
+    if (decodedRaw is! Map<String, dynamic>) {
+      throw const FormatException('Birleştirilecek yedek dosyası geçerli bir JSON nesnesi değil.');
+    }
+    final decoded = decodedRaw;
+    final db = await database;
+
+    int addedMarks = 0;
+    int updatedMarks = 0;
+    int keptLocalMarks = 0;
+    int mergedNotes = 0;
+    int mergedFreezes = 0;
+
+    await db.transaction((txn) async {
+      final localMarkRows = await txn.query('prayer_marks');
+      final localMarks = <String, PrayerMark>{};
+      for (final row in localMarkRows) {
+        final m = PrayerMark.fromMap(row);
+        localMarks[m.key] = m;
+      }
+
+      for (final rawMark in (decoded['marks'] as List<dynamic>? ?? [])) {
+        if (rawMark is! Map<String, dynamic>) continue;
+        final dayVal = (rawMark['day_number'] as num?)?.toInt();
+        final slotVal = (rawMark['slot_index'] as num?)?.toInt();
+        if (dayVal == null || dayVal < 1 || slotVal == null || slotVal < 0 || slotVal > 20) {
+          continue;
+        }
+        final incoming = PrayerMark.fromMap(rawMark);
+        final existing = localMarks[incoming.key];
+        if (existing == null) {
+          await txn.insert(
+            'prayer_marks',
+            incoming.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          addedMarks += 1;
+        } else if (incoming.markedAtEpochMs > existing.markedAtEpochMs ||
+            (incoming.markedAtEpochMs == existing.markedAtEpochMs &&
+                incoming.colorHex != existing.colorHex &&
+                incoming.colorHex > existing.colorHex)) {
+          await txn.insert(
+            'prayer_marks',
+            incoming.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          updatedMarks += 1;
+        } else {
+          keptLocalMarks += 1;
+        }
+      }
+
+      final localNoteRows = await txn.query('day_notes');
+      final localNotes = <int, DayNote>{};
+      for (final row in localNoteRows) {
+        final n = DayNote.fromMap(row);
+        localNotes[n.dayNumber] = n;
+      }
+
+      for (final rawNote in (decoded['notes'] as List<dynamic>? ?? [])) {
+        if (rawNote is! Map<String, dynamic>) continue;
+        final incoming = DayNote.fromMap(rawNote);
+        if (incoming.dayNumber < 1) continue;
+        final existing = localNotes[incoming.dayNumber];
+        if (existing == null) {
+          await txn.insert(
+            'day_notes',
+            incoming.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          mergedNotes += 1;
+        } else if (incoming.updatedAtEpochMs > existing.updatedAtEpochMs) {
+          final mergedTags = <String>{...existing.tags, ...incoming.tags}.toList();
+          await txn.insert(
+            'day_notes',
+            DayNote(
+              dayNumber: incoming.dayNumber,
+              note: incoming.note,
+              updatedAtEpochMs: incoming.updatedAtEpochMs,
+              tags: mergedTags,
+            ).toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          mergedNotes += 1;
+        }
+      }
+
+      final localFreezeRows = await txn.query('streak_freezes');
+      final localFreezes = localFreezeRows.map((r) => r['date_key'] as String).toSet();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final rawFreeze in (decoded['streak_freezes'] as List<dynamic>? ?? [])) {
+        if (rawFreeze is String &&
+            rawFreeze.length == 10 &&
+            !localFreezes.contains(rawFreeze)) {
+          await txn.insert(
+            'streak_freezes',
+            {'date_key': rawFreeze, 'created_at': now},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          mergedFreezes += 1;
+        }
+      }
+
+      final existingSims = await txn.query('saved_simulations', columns: ['label', 'created_at']);
+      final simKeys = existingSims
+          .map((r) => '${r['label']}|${r['created_at']}')
+          .toSet();
+      for (final rawSim in (decoded['saved_simulations'] as List<dynamic>? ?? [])) {
+        if (rawSim is! Map<String, dynamic>) continue;
+        final sim = SavedSimulation.fromMap(rawSim);
+        final key = '${sim.label}|${sim.createdAtEpochMs}';
+        if (!simKeys.contains(key)) {
+          await txn.insert(
+            'saved_simulations',
+            SavedSimulation(
+              label: sim.label,
+              totalDebtDays: sim.totalDebtDays,
+              dailyTarget: sim.dailyTarget,
+              extraPrayersPerDay: sim.extraPrayersPerDay,
+              estimatedFinishIso: sim.estimatedFinishIso,
+              createdAtEpochMs: sim.createdAtEpochMs,
+            ).toMap(),
+          );
+          simKeys.add(key);
+        }
+      }
+    });
+
+    return MergeResult(
+      addedMarks: addedMarks,
+      updatedMarks: updatedMarks,
+      keptLocalMarks: keptLocalMarks,
+      mergedNotes: mergedNotes,
+      mergedFreezes: mergedFreezes,
+    );
+  }
+}

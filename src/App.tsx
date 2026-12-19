@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, CheckSquare, FileCode2, Lock, MessageSquare } from 'lucide-react';
+import { BarChart3, CheckSquare, Lock, MessageSquare } from 'lucide-react';
 import {
   applyPrayerDelta,
   createSeedKazaState,
@@ -16,16 +16,16 @@ import { TodayView } from './components/TodayView';
 import { StatsCalendarView } from './components/StatsCalendarView';
 import { MessagesView } from './components/MessagesView';
 import { PrivacyBackupView } from './components/PrivacyBackupView';
-import { AndroidPackView } from './components/AndroidPackView';
 import { DecoyScreen, LockScreen } from './components/LockAndDecoy';
 
-type TabKey = 'today' | 'stats' | 'messages' | 'privacy' | 'android';
+type TabKey = 'today' | 'stats' | 'messages' | 'privacy';
 
 const STORAGE_KEY = 'kaza_namazi_takip_state_v3';
 const PREFS_KEY = 'kaza_namazi_takip_prefs_v3';
 
 interface StoredPrefs {
   darkMode: boolean;
+  accent: 'emerald' | 'rose';
   locale: Locale;
   pinSalt?: string;
   pinHash?: string;
@@ -53,15 +53,16 @@ function loadInitialPrefs(): StoredPrefs {
       const parsed = JSON.parse(raw) as StoredPrefs;
       return {
         darkMode: Boolean(parsed.darkMode),
+        accent: parsed.accent === 'rose' ? 'rose' : 'emerald',
         locale: parsed.locale === 'en' ? 'en' : 'tr',
         pinSalt: parsed.pinSalt,
         pinHash: parsed.pinHash,
       };
     }
   } catch {
-    // Default light Turkish
+    // Default light emerald Turkish
   }
-  return { darkMode: false, locale: 'tr' };
+  return { darkMode: false, accent: 'emerald', locale: 'tr' };
 }
 
 export default function App() {
@@ -73,6 +74,7 @@ export default function App() {
   const [decoy, setDecoy] = useState(false);
 
   const t = UI_TEXT[prefs.locale];
+  const isRose = prefs.accent === 'rose';
 
   useEffect(() => {
     try {
@@ -89,6 +91,7 @@ export default function App() {
       // Ignore quota errors
     }
     document.documentElement.classList.toggle('dark', prefs.darkMode);
+    document.documentElement.dataset.accent = prefs.accent;
   }, [prefs]);
 
   const handleApplyDelta = (delta: Partial<PrayerCounts>, label: string) => {
@@ -175,7 +178,7 @@ export default function App() {
   };
 
   const handleRemovePin = () => {
-    setPrefs((prev) => ({ darkMode: prev.darkMode, locale: prev.locale }));
+    setPrefs((prev) => ({ darkMode: prev.darkMode, accent: prev.accent, locale: prev.locale }));
     setLocked(false);
   };
 
@@ -212,12 +215,15 @@ export default function App() {
     { key: 'stats', label: t.navStats, icon: BarChart3 },
     { key: 'messages', label: t.navMessages, icon: MessageSquare },
     { key: 'privacy', label: t.navPrivacy, icon: Lock },
-    { key: 'android', label: t.navAndroid, icon: FileCode2 },
   ];
+
+  const accentBorder = isRose ? 'border-[#881337] dark:border-[#FB7185]' : 'border-[#135E4B] dark:border-[#34A88B]';
+  const accentBtn = isRose ? 'bg-[#881337] dark:bg-[#9F1239]' : 'bg-[#135E4B] dark:bg-[#238068]';
+  const accentText = isRose ? 'text-[#881337] dark:text-[#FB7185]' : 'text-[#135E4B] dark:text-[#34A88B]';
 
   return (
     <div className="min-h-screen bg-[#F7F8F7] dark:bg-[#0D1110] text-zinc-900 dark:text-zinc-100">
-      {/* Strict 3-Zone Top Bar (h-13 = 52px on mobile) */}
+      {/* Strict 3-Zone Top Bar */}
       <header className="no-print sticky top-0 z-30 h-[52px] md:h-16 bg-white/90 dark:bg-[#111614]/90 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800/80">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           <button
@@ -238,7 +244,7 @@ export default function App() {
                   onClick={() => setActiveTab(item.key)}
                   className={`text-sm font-medium transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b-2 cursor-pointer ${
                     active
-                      ? 'border-[#135E4B] dark:border-[#34A88B] text-zinc-900 dark:text-zinc-50'
+                      ? `${accentBorder} text-zinc-900 dark:text-zinc-50`
                       : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
@@ -250,12 +256,10 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() =>
-              prefs.pinHash ? setLocked(true) : setActiveTab('privacy')
-            }
-            className="min-h-[36px] md:min-h-[40px] px-3.5 md:px-4 rounded-xl bg-[#135E4B] dark:bg-[#238068] text-white text-xs font-medium hover:opacity-90 transition whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => (prefs.pinHash ? setLocked(true) : setDecoy(true))}
+            className={`min-h-[36px] md:min-h-[40px] px-3.5 md:px-4 rounded-xl text-white text-xs font-medium hover:opacity-90 transition whitespace-nowrap shrink-0 cursor-pointer ${accentBtn}`}
           >
-            {prefs.pinHash ? t.pinLockNow : t.navPrivacy}
+            {prefs.pinHash ? t.pinLockNow : t.decoyActivate}
           </button>
         </div>
       </header>
@@ -292,8 +296,10 @@ export default function App() {
             kazaState={state}
             locale={prefs.locale}
             darkMode={prefs.darkMode}
+            accent={prefs.accent}
             pinConfigured={Boolean(prefs.pinHash)}
             onToggleTheme={(dark) => setPrefs((p) => ({ ...p, darkMode: dark }))}
+            onChangeAccent={(accent) => setPrefs((p) => ({ ...p, accent }))}
             onChangeLocale={(loc) => setPrefs((p) => ({ ...p, locale: loc }))}
             onSavePin={handleSavePin}
             onRemovePin={handleRemovePin}
@@ -302,7 +308,6 @@ export default function App() {
             onRestoreBackupState={(restored) => setState(restored)}
           />
         )}
-        {activeTab === 'android' && <AndroidPackView locale={prefs.locale} />}
 
         {/* Print-only A4 Summary */}
         <section className="hidden print:block mt-8 pt-6 border-t border-zinc-300 space-y-2 text-sm">
@@ -321,10 +326,10 @@ export default function App() {
         </section>
       </main>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (h-16 = 64px; 52+64=116px <= 15% of 844px) */}
+      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (4 crisp tabs) */}
       <nav
         aria-label="Mobil navigasyon"
-        className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-5 items-center"
+        className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-4 items-center"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -335,13 +340,11 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.key)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium whitespace-nowrap cursor-pointer ${
-                active
-                  ? 'text-[#135E4B] dark:text-[#34A88B]'
-                  : 'text-zinc-500 dark:text-zinc-400'
+                active ? accentText : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
               <Icon className="w-5 h-5" />
-              <span className="truncate max-w-[68px]">{item.label}</span>
+              <span className="truncate max-w-[76px]">{item.label}</span>
             </button>
           );
         })}

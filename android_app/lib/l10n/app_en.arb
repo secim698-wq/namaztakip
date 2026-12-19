@@ -1,0 +1,15 @@
+{
+  "@@locale": "en",
+  "appTitle": "Qada Prayer Tracker",
+  "privacyTitle": "Daily Notes",
+  "tabChart": "Tracker",
+  "tabStats": "Analytics",
+  "tabSettings": "Settings",
+  "backupEncryptedLabel": "PBKDF2 + HMAC Encrypted Backup",
+  "backupTamperError": "Invalid passphrase or tampered backup file.",
+  "undoExpiredError": "Undo window (10 min) expired; action preserved.",
+  "notificationDenied": "Notification permission denied. Enable it in device settings.",
+  "bulkDeductTitle": "Bulk Deduction",
+  "savedSimulationsTitle": "Saved Simulations",
+  "freezeSummaryTitle": "Streak Freeze Summary"
+}

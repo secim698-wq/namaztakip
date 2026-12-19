@@ -6,6 +6,13 @@
     --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
     --font-body: "DM Sans", system-ui, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --accent: #135e4b;
+    --accent-dark: #238068;
+  }
+
+  :root[data-accent="rose"] {
+    --accent: #881337;
+    --accent-dark: #9f1239;
   }
 
   html {

@@ -1,0 +1,209 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
+import '../models/kaza_models.dart';
+
+/// Deterministic offline notification engine with safe timezone initialization
+/// fallback chain, permission checking, exact-alarm fallback, and Islamic day context.
+class NotificationService {
+  NotificationService._();
+  static final NotificationService instance = NotificationService._();
+
+  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  bool _initialized = false;
+  String _activeTimezoneId = 'UTC';
+
+  String get activeTimezoneId => _activeTimezoneId;
+
+  static const int _dailyId = 1001;
+  static const List<(int id, String label, int hour, int minute)> _prayerSchedule = [
+    (2001, 'Sabah kaza hatırlatıcısı', 6, 30),
+    (2002, 'Öğle kaza hatırlatıcısı', 13, 15),
+    (2003, 'İkindi kaza hatırlatıcısı', 16, 45),
+    (2004, 'Akşam kaza hatırlatıcısı', 19, 30),
+    (2005, 'Yatsı kaza hatırlatıcısı', 21, 15),
+  ];
+
+  /// Safely initializes timezone database with fallback chain:
+  /// `preferredTimezone` -> `Europe/Istanbul` -> `UTC`.
+  static String resolveSafeTimezone({String preferredTimezone = 'Europe/Istanbul'}) {
+    tz_data.initializeTimeZones();
+    final candidates = <String>[preferredTimezone, 'Europe/Istanbul', 'UTC'];
+    for (final candidate in candidates) {
+      try {
+        final location = tz.getLocation(candidate);
+        tz.setLocalLocation(location);
+        return candidate;
+      } catch (_) {
+        continue;
+      }
+    }
+    return 'UTC';
+  }
+
+  Future<void> initialize() async {
+    if (_initialized) return;
+    _activeTimezoneId = resolveSafeTimezone();
+
+    try {
+      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const settings = InitializationSettings(android: androidInit);
+      await _plugin.initialize(settings);
+      _initialized = true;
+    } catch (_) {
+      _initialized = false;
+    }
+  }
+
+  Future<bool> requestPermission() async {
+    await initialize();
+    if (!_initialized) return false;
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      final granted = await android?.requestNotificationsPermission();
+      return granted ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> areNotificationsEnabled() async {
+    await initialize();
+    if (!_initialized) return false;
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      final enabled = await android?.areNotificationsEnabled();
+      return enabled ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Backward-compatible wrapper calling [rescheduleAll].
+  Future<NotificationScheduleResult> applySchedule(
+    DebtSettings settings, {
+    IslamicDayProfile? dayProfile,
+  }) {
+    return rescheduleAll(settings, dayProfile: dayProfile);
+  }
+
+  /// Deterministically cancels prior schedules and re-registers alarms using
+  /// `inexactAllowWhileIdle` to survive Android 12+ exact-alarm restrictions.
+  Future<NotificationScheduleResult> rescheduleAll(
+    DebtSettings settings, {
+    IslamicDayProfile? dayProfile,
+  }) async {
+    await initialize();
+    if (!_initialized) {
+      return const NotificationScheduleResult(
+        status: NotificationScheduleStatus.failed,
+        scheduledCount: 0,
+        message: 'Bildirim motoru başlatılamadı.',
+      );
+    }
+
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {
+      return const NotificationScheduleResult(
+        status: NotificationScheduleStatus.failed,
+        scheduledCount: 0,
+        message: 'Önceki bildirimler temizlenemedi.',
+      );
+    }
+
+    if (settings.reminderMode == ReminderMode.off) {
+      return const NotificationScheduleResult(
+        status: NotificationScheduleStatus.disabled,
+        scheduledCount: 0,
+        message: 'Hatırlatıcılar kapalı.',
+      );
+    }
+
+    final enabled = await areNotificationsEnabled();
+    if (!enabled) {
+      return const NotificationScheduleResult(
+        status: NotificationScheduleStatus.permissionDenied,
+        scheduledCount: 0,
+        message: 'Bildirim izni verilmedi. Android ayarlarından etkinleştirebilirsiniz.',
+      );
+    }
+
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'kaza_reminders',
+        'Kaza Namazı Hatırlatıcıları',
+        channelDescription: 'Günlük veya vakit bazlı çevrimdışı kaza namazı hatırlatmaları',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+      ),
+    );
+
+    final dailyBody = dayProfile != null
+        ? '${dayProfile.label}: ${dayProfile.reminderMessage}'
+        : 'Bugünkü ${settings.dailyTarget}\'lü kaza hedefinizi işaretlemeyi unutmayın.';
+
+    try {
+      if (settings.reminderMode == ReminderMode.daily) {
+        await _plugin.zonedSchedule(
+          _dailyId,
+          settings.hideIdentityInPrivacy && (settings.pinLockEnabled || settings.biometricEnabled)
+              ? 'Günlük Hatırlatma'
+              : 'Kaza Namazı Takip',
+          dailyBody,
+          _nextInstanceOfTime(settings.dailyReminderHour, settings.dailyReminderMinute),
+          details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents: DateTimeComponents.time,
+        );
+        return const NotificationScheduleResult(
+          status: NotificationScheduleStatus.scheduled,
+          scheduledCount: 1,
+        );
+      }
+
+      int count = 0;
+      for (final item in _prayerSchedule) {
+        await _plugin.zonedSchedule(
+          item.$1,
+          settings.hideIdentityInPrivacy && (settings.pinLockEnabled || settings.biometricEnabled)
+              ? 'Günlük Hatırlatma'
+              : 'Kaza Vakti Hatırlatması',
+          dayProfile != null ? '${item.$2} · ${dayProfile.label}' : item.$2,
+          _nextInstanceOfTime(item.$3, item.$4),
+          details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents: DateTimeComponents.time,
+        );
+        count += 1;
+      }
+      return NotificationScheduleResult(
+        status: NotificationScheduleStatus.scheduled,
+        scheduledCount: count,
+      );
+    } catch (_) {
+      return const NotificationScheduleResult(
+        status: NotificationScheduleStatus.failed,
+        scheduledCount: 0,
+        message: 'Bildirim zamanlaması sırasında cihaz kısıtı oluştu.',
+      );
+    }
+  }
+
+  tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
+    final safeHour = hour.clamp(0, 23);
+    final safeMinute = minute.clamp(0, 59);
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, safeHour, safeMinute);
+    if (scheduled.isBefore(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+}

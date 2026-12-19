@@ -1,0 +1,15 @@
+{
+  "@@locale": "tr",
+  "appTitle": "Kaza Namazı Takip",
+  "privacyTitle": "Günlük Notlar",
+  "tabChart": "Çizelge",
+  "tabStats": "İstatistik",
+  "tabSettings": "Ayarlar",
+  "backupEncryptedLabel": "PBKDF2 + HMAC Şifreli Yedek",
+  "backupTamperError": "Şifre hatalı veya yedek dosyası üzerinde oynanmış.",
+  "undoExpiredError": "Geri alma penceresi (10 dk) dolduğu için işlem iptal edildi.",
+  "notificationDenied": "Bildirim izni kapalı. Cihaz ayarlarından açabilirsiniz.",
+  "bulkDeductTitle": "Toplu Düşüm",
+  "savedSimulationsTitle": "Kayıtlı Simülasyonlar",
+  "freezeSummaryTitle": "Seri Dondurma Özeti"
+}

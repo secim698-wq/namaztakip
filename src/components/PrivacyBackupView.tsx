@@ -12,8 +12,10 @@ interface PrivacyBackupViewProps {
   kazaState: KazaState;
   locale: Locale;
   darkMode: boolean;
+  accent: 'emerald' | 'rose';
   pinConfigured: boolean;
   onToggleTheme: (dark: boolean) => void;
+  onChangeAccent: (accent: 'emerald' | 'rose') => void;
   onChangeLocale: (next: Locale) => void;
   onSavePin: (pin: string) => Promise<void>;
   onRemovePin: () => void;
@@ -26,8 +28,10 @@ export function PrivacyBackupView({
   kazaState,
   locale,
   darkMode,
+  accent,
   pinConfigured,
   onToggleTheme,
+  onChangeAccent,
   onChangeLocale,
   onSavePin,
   onRemovePin,
@@ -56,7 +60,7 @@ export function PrivacyBackupView({
   const handleExport = async () => {
     try {
       const envelope = await encryptBackupJson(
-        { app: 'kaza_namazi_takip', schemaVersion: 6, state: kazaState },
+        { app: 'kaza_namazi_takip', schemaVersion: 5, state: kazaState },
         backupPassword,
       );
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
@@ -103,14 +107,16 @@ export function PrivacyBackupView({
     }
   };
 
+  const accentBg = accent === 'rose' ? 'bg-[#881337] border-[#881337]' : 'bg-[#135E4B] border-[#135E4B]';
+
   return (
     <div className="space-y-6">
       <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
         {t.privacyTitle}
       </h1>
 
-      {/* Appearance & Localization */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141A18] p-6 grid grid-cols-1 sm:grid-cols-2 gap-6">
+      {/* Appearance, Accent & Localization */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141A18] p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="space-y-2.5">
           <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{t.themeLabel}</p>
           <div className="flex items-center gap-2">
@@ -119,7 +125,7 @@ export function PrivacyBackupView({
               onClick={() => onToggleTheme(false)}
               className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium flex items-center gap-2 cursor-pointer ${
                 !darkMode
-                  ? 'bg-[#135E4B] border-[#135E4B] text-white'
+                  ? `${accentBg} text-white`
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
               }`}
             >
@@ -131,12 +137,40 @@ export function PrivacyBackupView({
               onClick={() => onToggleTheme(true)}
               className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium flex items-center gap-2 cursor-pointer ${
                 darkMode
-                  ? 'bg-[#238068] border-[#238068] text-white'
+                  ? `${accentBg} text-white`
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
               }`}
             >
               <Moon className="w-4 h-4" />
               <span>{t.themeDark}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{t.accentLabel}</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onChangeAccent('emerald')}
+              className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium cursor-pointer ${
+                accent === 'emerald'
+                  ? 'bg-[#135E4B] border-[#135E4B] text-white'
+                  : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              {t.accentEmerald}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeAccent('rose')}
+              className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium cursor-pointer ${
+                accent === 'rose'
+                  ? 'bg-[#881337] border-[#881337] text-white'
+                  : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              {t.accentRose}
             </button>
           </div>
         </div>
@@ -149,7 +183,7 @@ export function PrivacyBackupView({
               onClick={() => onChangeLocale('tr')}
               className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium cursor-pointer ${
                 locale === 'tr'
-                  ? 'bg-[#135E4B] border-[#135E4B] text-white'
+                  ? `${accentBg} text-white`
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
               }`}
             >
@@ -160,7 +194,7 @@ export function PrivacyBackupView({
               onClick={() => onChangeLocale('en')}
               className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium cursor-pointer ${
                 locale === 'en'
-                  ? 'bg-[#135E4B] border-[#135E4B] text-white'
+                  ? `${accentBg} text-white`
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
               }`}
             >

@@ -1,0 +1,4 @@
+storePassword=DEGISTIRIN_KEYSTORE_SIFRESI
+keyPassword=DEGISTIRIN_ANAHTAR_SIFRESI
+keyAlias=kaza-upload
+storeFile=/tam/dosya/yolu/kaza-release.jks
