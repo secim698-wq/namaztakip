@@ -1,0 +1,85 @@
+name: Android Release APK Derleme
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android_app
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Flutter kur
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Gradle wrapper dosyalarını hazırla (yoksa)
+        run: |
+          if [ ! -f android/gradlew ]; then
+            flutter create --platforms=android --org com.kaza --project-name kaza_namazi_takip /tmp/kaza_bootstrap
+            cp -f /tmp/kaza_bootstrap/android/gradlew android/gradlew
+            cp -f /tmp/kaza_bootstrap/android/gradlew.bat android/gradlew.bat
+            mkdir -p android/gradle/wrapper
+            cp -rf /tmp/kaza_bootstrap/android/gradle/wrapper/* android/gradle/wrapper/
+            chmod +x android/gradlew
+          fi
+          sed -i 's|gradle-[0-9.]*-.*\.zip|gradle-8.9-all.zip|g' android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Bağımlılıkları yükle
+        run: flutter pub get
+
+      - name: Statik analiz ve birim testleri çalıştır
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: İmzalı keystore dosyasını çöz (varsa)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/kaza-release.jks
+            echo "KEYSTORE_PATH=kaza-release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Release APK derle (arm64-v8a, armeabi-v7a, x86_64)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+
+      - name: Evrensel Release APK derle
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: APK çıktılarını listele
+        run: ls -lh build/app/outputs/flutter-apk/*.apk
+
+      - name: APK çıktılarını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaza-namazi-takip-apk
+          path: android_app/build/app/outputs/flutter-apk/*.apk
+          retention-days: 30
