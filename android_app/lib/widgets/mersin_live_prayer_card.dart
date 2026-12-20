@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import '../features/prayer/mersin_daily_prayer_refresh_service.dart';
 import '../features/prayer/solar_calculation_service.dart';

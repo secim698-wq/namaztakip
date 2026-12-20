@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import '../services/mersin_prayer_times_service.dart';
+import '../../services/mersin_prayer_times_service.dart';
 
 class MersinGeoConstants {
   const MersinGeoConstants._();
