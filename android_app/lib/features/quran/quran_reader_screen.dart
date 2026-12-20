@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/database_helper.dart';
+import 'quran_hybrid_repository.dart';
 import 'quran_integrity_service.dart';
 import 'quran_models.dart';
 import 'quran_search_engine.dart';
@@ -24,6 +25,10 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   double _arabicFontSize = 26;
   bool _showTefsir = true;
   bool _loading = true;
+  bool _fetchingSurah = false;
+  String _activeSourceLabel = 'Yerel SQLite';
+  String? _fetchError;
+  QuranDownloadProgress? _batchProgress;
 
   List<QuranVerse> _versesInSurah = [];
   Map<String, QuranBookmark> _bookmarks = {};
@@ -83,16 +88,24 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     }
   }
 
-  Future<void> _selectSurah(int surahNo, {int? ayahNo}) async {
+  Future<void> _selectSurah(
+    int surahNo, {
+    int? ayahNo,
+    bool forceRefresh = false,
+  }) async {
     final safeSurah = QuranLocator.clampSurah(surahNo);
     final meta = QuranLocator.surahMeta(safeSurah);
     final safeAyah = ayahNo != null ? QuranLocator.clampAyah(safeSurah, ayahNo) : 1;
-    final verses = _engine.versesForSurah(safeSurah);
+    final cachedSlice = _engine.versesForSurah(safeSurah);
+
     setState(() {
       _selectedSurahNo = safeSurah;
       _highlightAyahNo = ayahNo != null ? safeAyah : null;
-      _versesInSurah = verses;
+      _versesInSurah = cachedSlice;
+      _fetchError = null;
+      _fetchingSurah = forceRefresh || cachedSlice.length < meta.ayahCount;
     });
+
     final nextState = QuranReadingState(
       lastSurahNumber: safeSurah,
       lastAyahNumber: safeAyah,
@@ -103,8 +116,35 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     _readingState = nextState;
     try {
       await DatabaseHelper.instance.saveQuranReadingState(nextState);
-    } catch (_) {
-      // Non-fatal in headless test environments.
+    } catch (_) {}
+
+    if (forceRefresh || cachedSlice.length < meta.ayahCount) {
+      final outcome = await QuranHybridRepository.instance.getSurah(
+        safeSurah,
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted || _selectedSurahNo != safeSurah) return;
+      if (outcome.hasData) {
+        final merged = <String, QuranVerse>{
+          for (final v in _engine.verses) v.referenceKey: v,
+          for (final v in outcome.verses) v.referenceKey: v,
+        };
+        _engine = QuranSearchEngine(
+          surahs: QuranSeedData.allSurahs,
+          verses: merged.values.toList(),
+        );
+      }
+      setState(() {
+        _versesInSurah = outcome.hasData ? outcome.verses : cachedSlice;
+        _activeSourceLabel = outcome.sourceName;
+        _fetchError = outcome.verified ? null : outcome.errorMessage;
+        _fetchingSurah = false;
+      });
+    } else {
+      setState(() {
+        _activeSourceLabel = 'Yerel SQLite Önbelleği';
+        _fetchingSurah = false;
+      });
     }
   }
 
@@ -359,46 +399,83 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Çevrimdışı Paket Mimarisi (~$totalMb MB Hedef)',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-              ),
-              const SizedBox(height: 6),
-              if (_integrityReport != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    'Bütünlük Raporu: ${_integrityReport!.surahCount}/${_integrityReport!.expectedSurahs} sure · '
-                    '${_integrityReport!.validVerseCount}/${_integrityReport!.expectedVerses} ayet doğrulandı · '
-                    'Karantina: ${_integrityReport!.quarantinedCount} · Tekrar: ${_integrityReport!.duplicateCount}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Hibrit Çevrimdışı Paket (~$totalMb MB Hedef)',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                const SizedBox(height: 6),
+                if (_integrityReport != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Bütünlük: ${_integrityReport!.surahCount}/${_integrityReport!.expectedSurahs} sure · '
+                      '${_engine.verses.length}/${_integrityReport!.expectedVerses} ayet · '
+                      'Kaynak: $_activeSourceLabel',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                FilledButton.icon(
+                  onPressed: _batchProgress != null &&
+                          _batchProgress!.completedSurahs +
+                                  _batchProgress!.failedSurahs <
+                              QuranLocator.totalSurahs
+                      ? () {
+                          QuranHybridRepository.instance.cancelFullDownload();
+                          setModalState(() {});
+                        }
+                      : () async {
+                          final prog = await QuranHybridRepository.instance
+                              .downloadAllSurahs(
+                            repairOnlyMissing: true,
+                            onProgress: (p) {
+                              if (!mounted) return;
+                              setState(() => _batchProgress = p);
+                              if (ctx.mounted) setModalState(() {});
+                            },
+                          );
+                          if (!mounted) return;
+                          setState(() => _batchProgress = prog);
+                          await _initReader();
+                        },
+                  icon: const Icon(Icons.cloud_download_outlined),
+                  label: Text(
+                    _batchProgress == null
+                        ? 'Tüm Kur’an’ı İndir / Onar (114 Sure)'
+                        : 'İndiriliyor: ${_batchProgress!.completedSurahs}/114 (Hata: ${_batchProgress!.failedSurahs})',
                   ),
                 ),
-              const Text(
-                'Bu sürümde 114 sure metaverisi ve temel ayetler yerleşiktir. Tam 6236 ayet, özel hat fontları ve sesli tilavet MP3 dosyaları telif/boyut nedeniyle sahte dosya olarak gömülmemiştir; SHA-256 doğrulamalı paket içe aktarımı hazırdır.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              for (final pkg in QuranSeedData.offlineBundleManifest)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    pkg.isBundledInStarterApk
-                        ? Icons.check_circle
-                        : Icons.download_for_offline_outlined,
-                  ),
-                  title: Text(pkg.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                  subtitle: Text('${pkg.relativePath} · ~${pkg.estimatedSizeMb} MB', style: const TextStyle(fontSize: 11)),
+                if (_batchProgress != null) ...[
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(value: _batchProgress!.fraction),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  'Herhangi bir sure seçildiğinde SQLite’ta eksikse 3 katmanlı HTTPS failover (alquran.cloud → quran.com v4 → statik CDN) ile otomatik indirilip doğrulanarak önbelleğe kaydedilir.',
+                  style: TextStyle(fontSize: 12),
                 ),
-            ],
+                const SizedBox(height: 10),
+                for (final pkg in QuranSeedData.offlineBundleManifest)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      pkg.isBundledInStarterApk
+                          ? Icons.check_circle
+                          : Icons.download_for_offline_outlined,
+                    ),
+                    title: Text(pkg.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    subtitle: Text('${pkg.relativePath} · ~${pkg.estimatedSizeMb} MB', style: const TextStyle(fontSize: 11)),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -436,6 +513,19 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Sureyi Yeniden İndir / Onar',
+            icon: _fetchingSurah
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: _fetchingSurah
+                ? null
+                : () => _selectSurah(_selectedSurahNo, forceRefresh: true),
+          ),
           IconButton(
             tooltip: 'Kur’an’da Ara (2:255, Sure, Cüz, Sayfa)',
             icon: const Icon(Icons.search),
@@ -519,6 +609,38 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                       ),
                     ),
                   ),
+                if (_fetchingSurah) const LinearProgressIndicator(minHeight: 2),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _fetchError == null
+                            ? Icons.verified_outlined
+                            : Icons.cloud_off_outlined,
+                        size: 14,
+                        color: _fetchError == null ? primary : Colors.orange,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _fetchingSurah
+                              ? '${surah.nameTr} internetten doğrulanıyor…'
+                              : 'Kaynak: $_activeSourceLabel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (_fetchError != null && !_fetchingSurah)
+                        TextButton(
+                          onPressed: () =>
+                              _selectSurah(_selectedSurahNo, forceRefresh: true),
+                          child: const Text('Tekrar Dene', style: TextStyle(fontSize: 11)),
+                        ),
+                    ],
+                  ),
+                ),
                 Expanded(
                   child: _versesInSurah.isEmpty
                       ? Center(
@@ -527,24 +649,59 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.menu_book_outlined, size: 48, color: primary),
-                                const SizedBox(height: 12),
-                                Text(
-                                  '${surah.number}. ${surah.nameTr} (${surah.nameAr})',
-                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${surah.ayahCount} ayet · Başlangıç: Cüz ${surah.startJuz}, Sayfa ${surah.startPage}.\n\nBu surenin tam metni başlangıç paketinde yer almıyor. SHA-256 doğrulamalı tam korpus JSON/FTS5 paketi içe aktarıldığında çevrimdışı görüntülenecektir.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                                const SizedBox(height: 14),
-                                FilledButton.icon(
-                                  onPressed: () => _selectSurah(1),
-                                  icon: const Icon(Icons.auto_stories),
-                                  label: const Text('Fatiha Suresi’ne Dön'),
-                                ),
+                                if (_fetchingSurah) ...[
+                                  const CircularProgressIndicator(),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    '${surah.number}. ${surah.nameTr} (${surah.nameAr})',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${surah.nameTr} internetten doğrulanarak indiriliyor…',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ] else ...[
+                                  Icon(
+                                    _fetchError != null
+                                        ? Icons.cloud_off_outlined
+                                        : Icons.menu_book_outlined,
+                                    size: 48,
+                                    color: primary,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    '${surah.number}. ${surah.nameTr} (${surah.nameAr})',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _fetchError ??
+                                        '${surah.ayahCount} ayet · Başlangıç: Cüz ${surah.startJuz}, Sayfa ${surah.startPage}.\n\nBu sureyi canlı kaynaklardan (alquran.cloud → quran.com v4 → statik CDN) indirip çevrimdışı önbelleğe almak için aşağıdaki butonu kullanın.',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        _selectSurah(_selectedSurahNo, forceRefresh: true),
+                                    icon: const Icon(Icons.refresh),
+                                    label: const Text('Tekrar Dene'),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: () => _selectSurah(1),
+                                    icon: const Icon(Icons.auto_stories),
+                                    label: const Text('Fatiha Suresi’ne Dön'),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

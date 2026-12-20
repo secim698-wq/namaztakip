@@ -15,7 +15,7 @@ class DatabaseHelper implements KazaRepository {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 9;
+  static const int _dbVersion = 10;
 
   Database? _database;
 
@@ -148,6 +148,7 @@ class DatabaseHelper implements KazaRepository {
     await _createV7SuperAppTables(db);
     await _createV8QuranFtsTables(db);
     await _createV9LibraryFtsTables(db);
+    await _createV10QuranPagesTable(db);
     await db.insert('settings', const DebtSettings().toMap());
   }
 
@@ -334,6 +335,9 @@ class DatabaseHelper implements KazaRepository {
     }
     if (oldVersion < 9) {
       await _createV9LibraryFtsTables(db);
+    }
+    if (oldVersion < 10) {
+      await _createV10QuranPagesTable(db);
     }
   }
 
@@ -701,6 +705,26 @@ class DatabaseHelper implements KazaRepository {
         updated_at_utc INTEGER NOT NULL DEFAULT 0
       )
     ''');
+  }
+
+  /// Non-destructive v10 table tracking verified Mushaf pages (1..604) fetched
+  /// live or imported offline, with SHA-256 checksums and source provenance.
+  Future<void> _createV10QuranPagesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quran_pages (
+        page_no INTEGER PRIMARY KEY,
+        surah_range TEXT NOT NULL,
+        juz_no INTEGER NOT NULL DEFAULT 1,
+        verse_count INTEGER NOT NULL DEFAULT 0,
+        source_name TEXT NOT NULL DEFAULT '',
+        sha256_hex TEXT NOT NULL DEFAULT '',
+        verified INTEGER NOT NULL DEFAULT 1,
+        updated_at_utc INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_quran_pages_juz ON quran_pages(juz_no)',
+    );
   }
 
   /// Appends a PII-free security audit event to the local v6 audit_logs table.
@@ -1924,6 +1948,28 @@ class DatabaseHelper implements KazaRepository {
     });
   }
 
+  /// Safely removes downloaded chunks and FTS index entries for [bookId]
+  /// while keeping its catalog entry so users can repair or re-download it.
+  Future<void> uninstallLibraryBookChunks(String bookId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('library_chunks', where: 'book_id = ?', whereArgs: [bookId]);
+      try {
+        await txn.delete('library_fts', where: 'book_id = ?', whereArgs: [bookId]);
+      } catch (_) {}
+      await txn.update(
+        'library_books',
+        {
+          'total_chunks': 0,
+          'is_installed': 0,
+          'sha256_hex': '',
+        },
+        where: 'book_id = ?',
+        whereArgs: [bookId],
+      );
+    });
+  }
+
   Future<List<LibraryBook>> loadLibraryBooks() async {
     final db = await database;
     final rows = await db.query('library_books', orderBy: 'category_id ASC, title ASC');
@@ -2035,5 +2081,64 @@ class DatabaseHelper implements KazaRepository {
       progress.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Future<List<QuranVerse>> loadQuranVersesForPage(int pageNo) async {
+    final db = await database;
+    final rows = await db.query(
+      'quran_verses',
+      where: 'page_no = ?',
+      whereArgs: [pageNo],
+      orderBy: 'surah_no ASC, ayah_no ASC',
+    );
+    return rows.map(QuranVerse.fromMap).toList();
+  }
+
+  Future<Map<String, Object?>?> loadQuranPageRecord(int pageNo) async {
+    final db = await database;
+    final rows = await db.query(
+      'quran_pages',
+      where: 'page_no = ?',
+      whereArgs: [pageNo],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> saveVerifiedQuranPage({
+    required int pageNo,
+    required String surahRange,
+    required int juzNo,
+    required int verseCount,
+    required String sourceName,
+    required String sha256Hex,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'quran_pages',
+      {
+        'page_no': pageNo,
+        'surah_range': surahRange,
+        'juz_no': juzNo,
+        'verse_count': verseCount,
+        'source_name': sourceName,
+        'sha256_hex': sha256Hex,
+        'verified': 1,
+        'updated_at_utc': DateTime.now().toUtc().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<int> countCachedQuranPages() async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) AS c FROM quran_pages WHERE verified = 1');
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  Future<int> countCachedQuranVerses() async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) AS c FROM quran_verses');
+    return Sqflite.firstIntValue(res) ?? 0;
   }
 }

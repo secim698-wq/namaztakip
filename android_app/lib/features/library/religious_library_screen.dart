@@ -57,7 +57,7 @@ class _ReligiousLibraryScreenState extends State<ReligiousLibraryScreen> {
         builder: (ctx) => AlertDialog(
           title: Text(book.title),
           content: Text(
-            'Bu harici paket (~${book.estimatedSizeMb} MB) telif ve boyut nedeniyle başlangıç APK’sına sahte dosya olarak gömülmemiştir. SHA-256 doğrulamalı JSON kitap paketi `LibraryCatalogService.importVerifiedBookPackage` ile içe aktarıldığında çevrimdışı açılacaktır.',
+            'Bu harici paket (~${book.estimatedSizeMb} MB) telif ve boyut nedeniyle başlangıç APK’sına sahte dosya olarak gömülmemiştir. Çoklu HTTPS ayna + HTTP Range kaldığı yerden devam + SHA-256 doğrulamalı `LibraryCatalogService.downloadAndVerifyBookPackage` veya `importVerifiedBookPackage` ile içe aktarıldığında çevrimdışı açılacaktır.',
           ),
           actions: [
             FilledButton(

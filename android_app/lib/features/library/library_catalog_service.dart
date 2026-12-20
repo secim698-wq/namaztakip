@@ -1,6 +1,138 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import '../quran/quran_models.dart';
 import 'library_models.dart';
+
+class MirrorDownloadResponse {
+  const MirrorDownloadResponse({
+    required this.statusCode,
+    required this.bytes,
+  });
+
+  final int statusCode;
+  final Uint8List bytes;
+}
+
+typedef MirrorChunkFetcher = Future<MirrorDownloadResponse> Function(
+  Uri uri, {
+  int startOffset,
+});
+
+class MirrorDownloadResult {
+  const MirrorDownloadResult({
+    required this.bytes,
+    required this.mirrorUri,
+    required this.resumedFromBytes,
+    required this.sha256Hex,
+  });
+
+  final Uint8List bytes;
+  final Uri mirrorUri;
+  final int resumedFromBytes;
+  final String sha256Hex;
+}
+
+/// Resumable HTTPS multi-mirror downloader for external religious library packs.
+/// Supports HTTP `Range: bytes=<offset>-` resume on `206 Partial Content`,
+/// automatic mirror failover, and mandatory SHA-256 verification before activation.
+class LibraryMirrorDownloader {
+  LibraryMirrorDownloader({MirrorChunkFetcher? fetcher})
+      : _fetcher = fetcher ?? _defaultHttpsRangeGet;
+
+  final MirrorChunkFetcher _fetcher;
+
+  static Future<MirrorDownloadResponse> _defaultHttpsRangeGet(
+    Uri uri, {
+    int startOffset = 0,
+  }) async {
+    if (uri.scheme != 'https') {
+      throw const HttpException('Yalnızca HTTPS kitap aynaları desteklenir.');
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+      if (startOffset > 0) {
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=$startOffset-');
+      }
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in res) {
+        builder.add(chunk);
+      }
+      return MirrorDownloadResponse(
+        statusCode: res.statusCode,
+        bytes: builder.takeBytes(),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Downloads bytes from the first healthy mirror in [mirrorUrls], resuming from
+  /// [existingPartialBytes] via HTTP `Range` when supported, and verifying SHA-256.
+  Future<MirrorDownloadResult> downloadFromMirrorsWithResume({
+    required List<Uri> mirrorUrls,
+    required String expectedSha256Hex,
+    Uint8List? existingPartialBytes,
+  }) async {
+    if (mirrorUrls.isEmpty) {
+      throw ArgumentError('En az bir HTTPS ayna URL adresi gerekli.');
+    }
+    final partial = existingPartialBytes ?? Uint8List(0);
+    Object? lastError;
+
+    for (final uri in mirrorUrls) {
+      if (uri.scheme != 'https') {
+        lastError = HttpException('HTTPS olmayan ayna reddedildi: $uri');
+        continue;
+      }
+      try {
+        final offset = partial.length;
+        final response = await _fetcher(uri, startOffset: offset);
+        Uint8List combined;
+        int resumedFrom = 0;
+
+        if (response.statusCode == HttpStatus.partialContent && offset > 0) {
+          final merged = BytesBuilder(copy: false)
+            ..add(partial)
+            ..add(response.bytes);
+          combined = merged.takeBytes();
+          resumedFrom = offset;
+        } else if (response.statusCode == HttpStatus.ok) {
+          combined = response.bytes;
+          resumedFrom = 0;
+        } else {
+          throw HttpException('HTTP ${response.statusCode} ($uri)');
+        }
+
+        if (combined.isEmpty) {
+          throw const FormatException('İndirilen kitap paketi boş.');
+        }
+
+        final actualSha = await QuranAssetVerifier.computeSha256Hex(combined);
+        if (actualSha.toLowerCase() != expectedSha256Hex.trim().toLowerCase()) {
+          throw const FormatException(
+            'Kitap paketi SHA-256 bütünlük doğrulaması başarısız.',
+          );
+        }
+
+        return MirrorDownloadResult(
+          bytes: combined,
+          mirrorUri: uri,
+          resumedFromBytes: resumedFrom,
+          sha256Hex: actualSha,
+        );
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+    throw HttpException(
+      'Tüm kitap aynaları başarısız oldu: ${lastError ?? 'bilinmeyen hata'}',
+    );
+  }
+}
 
 /// Offline religious library catalog across all 7 requested categories,
 /// paired with normalized search and SHA-256 verified full-book package import.
@@ -380,5 +512,28 @@ class LibraryCatalogService {
       sha256Hex: await QuranAssetVerifier.computeSha256Hex(bytes),
     );
     return (book: book, chunks: parsedChunks);
+  }
+
+  /// Downloads a book package via multi-mirror failover with optional HTTP Range
+  /// resume and SHA-256 validation, then parses it for SQLite installation.
+  static Future<({LibraryBook book, List<LibraryChunk> chunks, Uri mirrorUri})>
+      downloadAndVerifyBookPackage({
+    required List<Uri> mirrorUrls,
+    required String expectedSha256Hex,
+    Uint8List? existingPartialBytes,
+    LibraryMirrorDownloader? downloader,
+  }) async {
+    final dl = downloader ?? LibraryMirrorDownloader();
+    final result = await dl.downloadFromMirrorsWithResume(
+      mirrorUrls: mirrorUrls,
+      expectedSha256Hex: expectedSha256Hex,
+      existingPartialBytes: existingPartialBytes,
+    );
+    final rawJson = utf8.decode(result.bytes, allowMalformed: false);
+    final parsed = await importVerifiedBookPackage(
+      rawJson: rawJson,
+      expectedSha256Hex: expectedSha256Hex,
+    );
+    return (book: parsed.book, chunks: parsed.chunks, mirrorUri: result.mirrorUri);
   }
 }
