@@ -6,6 +6,7 @@ import '../../core/logging/structured_logger.dart';
 import '../../data/database_helper.dart';
 import '../prayer/solar_calculation_service.dart';
 import '../quran/quran_reader_screen.dart';
+import '../library/religious_library_screen.dart';
 import 'module_flags_service.dart';
 
 class ToolsHubScreen extends StatefulWidget {
@@ -202,6 +203,29 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                         },
                         icon: const Icon(Icons.menu_book_outlined),
                         label: const Text('Kur’an Okuyucu & Arama’yı Aç'),
+                      ),
+                    ),
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('Dini Kitaplar Kütüphanesi modülü'),
+                    value: flags.libraryEnabled,
+                    onChanged: (v) => _flagsService.update(
+                      flags.copyWith(libraryEnabled: v),
+                    ),
+                  ),
+                  if (flags.libraryEnabled)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ReligiousLibraryScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.local_library_outlined),
+                        label: const Text('Dini Kitaplar Kütüphanesini Aç'),
                       ),
                     ),
                   SwitchListTile(

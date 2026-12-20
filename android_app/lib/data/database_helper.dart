@@ -6,6 +6,8 @@ import '../services/backup_crypto_service.dart';
 import '../services/calculation_service.dart';
 import '../features/quran/quran_models.dart';
 import '../features/quran/quran_seed_data.dart';
+import '../features/library/library_models.dart';
+import '../features/library/library_catalog_service.dart';
 import 'repositories/kaza_repository.dart';
 
 class DatabaseHelper implements KazaRepository {
@@ -13,7 +15,7 @@ class DatabaseHelper implements KazaRepository {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 8;
+  static const int _dbVersion = 9;
 
   Database? _database;
 
@@ -145,6 +147,7 @@ class DatabaseHelper implements KazaRepository {
     await _createV6SocialAndDirectoryTables(db);
     await _createV7SuperAppTables(db);
     await _createV8QuranFtsTables(db);
+    await _createV9LibraryFtsTables(db);
     await db.insert('settings', const DebtSettings().toMap());
   }
 
@@ -328,6 +331,9 @@ class DatabaseHelper implements KazaRepository {
     }
     if (oldVersion < 8) {
       await _createV8QuranFtsTables(db);
+    }
+    if (oldVersion < 9) {
+      await _createV9LibraryFtsTables(db);
     }
   }
 
@@ -632,6 +638,66 @@ class DatabaseHelper implements KazaRepository {
         last_ayah_no INTEGER NOT NULL DEFAULT 1,
         last_page_no INTEGER NOT NULL DEFAULT 1,
         hatim_count INTEGER NOT NULL DEFAULT 0,
+        updated_at_utc INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  }
+
+  /// Non-destructive v9 tables for offline Religious Library catalog, chapters,
+  /// optional FTS5 search index, bookmarks/notes, and reading progress.
+  Future<void> _createV9LibraryFtsTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS library_books (
+        book_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL,
+        category_id TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        total_chunks INTEGER NOT NULL DEFAULT 0,
+        estimated_size_mb INTEGER NOT NULL DEFAULT 1,
+        is_installed INTEGER NOT NULL DEFAULT 1,
+        sha256_hex TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS library_chunks (
+        chunk_id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        order_index INTEGER NOT NULL,
+        chapter_title TEXT NOT NULL,
+        page_no INTEGER NOT NULL DEFAULT 1,
+        content_text TEXT NOT NULL,
+        content_norm TEXT NOT NULL,
+        source_ref TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_library_chunks_book ON library_chunks(book_id, order_index)',
+    );
+    try {
+      await db.execute('''
+        CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+          chunk_id UNINDEXED,
+          book_id UNINDEXED,
+          chapter_title,
+          content_norm
+        )
+      ''');
+    } catch (_) {
+      // Fallback cleanly to LIKE queries when SQLite ROM omits FTS5.
+    }
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS library_bookmarks (
+        chunk_id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at_utc INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS library_reading_progress (
+        book_id TEXT PRIMARY KEY,
+        last_chunk_index INTEGER NOT NULL DEFAULT 0,
         updated_at_utc INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -1787,6 +1853,186 @@ class DatabaseHelper implements KazaRepository {
     await db.insert(
       'quran_reading_state',
       state.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> seedLibraryIfEmpty() async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) AS c FROM library_books');
+    final count = Sqflite.firstIntValue(res) ?? 0;
+    if (count > 0) return;
+
+    await db.transaction((txn) async {
+      for (final b in LibraryCatalogService.starterBooks) {
+        await txn.insert(
+          'library_books',
+          b.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      for (final c in LibraryCatalogService.starterChunks) {
+        await txn.insert(
+          'library_chunks',
+          c.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        try {
+          await txn.insert('library_fts', {
+            'chunk_id': c.chunkId,
+            'book_id': c.bookId,
+            'chapter_title': QuranTextNormalizer.normalizeTurkish(c.chapterTitle),
+            'content_norm': c.normalizedText,
+          });
+        } catch (_) {
+          // Optional FTS5 fallback.
+        }
+      }
+    });
+  }
+
+  Future<void> installLibraryBookPackage({
+    required LibraryBook book,
+    required List<LibraryChunk> chunks,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'library_books',
+        book.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.delete('library_chunks', where: 'book_id = ?', whereArgs: [book.bookId]);
+      try {
+        await txn.delete('library_fts', where: 'book_id = ?', whereArgs: [book.bookId]);
+      } catch (_) {}
+      for (final c in chunks) {
+        await txn.insert(
+          'library_chunks',
+          c.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        try {
+          await txn.insert('library_fts', {
+            'chunk_id': c.chunkId,
+            'book_id': c.bookId,
+            'chapter_title': QuranTextNormalizer.normalizeTurkish(c.chapterTitle),
+            'content_norm': c.normalizedText,
+          });
+        } catch (_) {}
+      }
+    });
+  }
+
+  Future<List<LibraryBook>> loadLibraryBooks() async {
+    final db = await database;
+    final rows = await db.query('library_books', orderBy: 'category_id ASC, title ASC');
+    return rows.map(LibraryBook.fromMap).toList();
+  }
+
+  Future<List<LibraryChunk>> loadAllLibraryChunks() async {
+    final db = await database;
+    final rows = await db.query('library_chunks', orderBy: 'book_id ASC, order_index ASC');
+    return rows.map(LibraryChunk.fromMap).toList();
+  }
+
+  Future<List<LibraryChunk>> searchLibraryFtsOrFallback(
+    String rawQuery, {
+    String? bookId,
+    int limit = 40,
+  }) async {
+    final norm = QuranTextNormalizer.normalizeTurkish(rawQuery);
+    if (norm.isEmpty) return [];
+    final db = await database;
+    final tokens = norm.split(' ').where((t) => t.isNotEmpty).toList();
+    final safeFtsQuery = tokens.map((t) {
+      final clean = t.replaceAll('"', '');
+      return '"$clean"*';
+    }).join(' AND ');
+
+    try {
+      final rows = bookId != null
+          ? await db.rawQuery(
+              '''
+              SELECT c.* FROM library_fts f
+              JOIN library_chunks c ON c.chunk_id = f.chunk_id
+              WHERE f.content_norm MATCH ? AND c.book_id = ?
+              LIMIT ?
+              ''',
+              [safeFtsQuery, bookId, limit],
+            )
+          : await db.rawQuery(
+              '''
+              SELECT c.* FROM library_fts f
+              JOIN library_chunks c ON c.chunk_id = f.chunk_id
+              WHERE f.content_norm MATCH ?
+              LIMIT ?
+              ''',
+              [safeFtsQuery, limit],
+            );
+      if (rows.isNotEmpty) return rows.map(LibraryChunk.fromMap).toList();
+    } catch (_) {}
+
+    final pattern = '%$norm%';
+    final rows = bookId != null
+        ? await db.query(
+            'library_chunks',
+            where: 'content_norm LIKE ? AND book_id = ?',
+            whereArgs: [pattern, bookId],
+            limit: limit,
+          )
+        : await db.query(
+            'library_chunks',
+            where: 'content_norm LIKE ?',
+            whereArgs: [pattern],
+            limit: limit,
+          );
+    return rows.map(LibraryChunk.fromMap).toList();
+  }
+
+  Future<List<LibraryBookmark>> loadLibraryBookmarks(String bookId) async {
+    final db = await database;
+    final rows = await db.query(
+      'library_bookmarks',
+      where: 'book_id = ?',
+      whereArgs: [bookId],
+      orderBy: 'created_at_utc DESC',
+    );
+    return rows.map(LibraryBookmark.fromMap).toList();
+  }
+
+  Future<void> upsertLibraryBookmark(LibraryBookmark bookmark) async {
+    final db = await database;
+    await db.insert(
+      'library_bookmarks',
+      bookmark.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteLibraryBookmark(String chunkId) async {
+    final db = await database;
+    await db.delete(
+      'library_bookmarks',
+      where: 'chunk_id = ?',
+      whereArgs: [chunkId],
+    );
+  }
+
+  Future<Map<String, LibraryReadingProgress>> loadAllLibraryProgress() async {
+    final db = await database;
+    final rows = await db.query('library_reading_progress');
+    return {
+      for (final row in rows)
+        row['book_id'] as String: LibraryReadingProgress.fromMap(row),
+    };
+  }
+
+  Future<void> saveLibraryProgress(LibraryReadingProgress progress) async {
+    final db = await database;
+    await db.insert(
+      'library_reading_progress',
+      progress.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }

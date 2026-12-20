@@ -562,3 +562,127 @@ class MinesweeperEngine {
   int get revealedSafeCount => cells.where((c) => !c.isMine && c.isRevealed).length;
 }
 
+class BlockShape {
+  const BlockShape(this.id, this.offsets);
+  final String id;
+  final List<(int dr, int dc)> offsets;
+}
+
+/// Pure-Dart 8x8 Block Puzzle engine (tap-to-place piece tray, row/col clear, scoring).
+class BlockPuzzleEngine {
+  BlockPuzzleEngine({this.size = 8, Random? random}) : _rng = random ?? Random() {
+    reset();
+  }
+
+  static const List<BlockShape> catalog = [
+    BlockShape('dot', [(0, 0)]),
+    BlockShape('h2', [(0, 0), (0, 1)]),
+    BlockShape('v2', [(0, 0), (1, 0)]),
+    BlockShape('h3', [(0, 0), (0, 1), (0, 2)]),
+    BlockShape('v3', [(0, 0), (1, 0), (2, 0)]),
+    BlockShape('sq2', [(0, 0), (0, 1), (1, 0), (1, 1)]),
+    BlockShape('l3', [(0, 0), (1, 0), (1, 1)]),
+  ];
+
+  final int size;
+  final Random _rng;
+  late List<bool> board;
+  List<BlockShape?> tray = [null, null, null];
+  int score = 0;
+  bool gameOver = false;
+
+  void reset() {
+    board = List<bool>.filled(size * size, false);
+    score = 0;
+    gameOver = false;
+    _refillTray();
+  }
+
+  bool canPlace(BlockShape shape, int row, int col) {
+    for (final (dr, dc) in shape.offsets) {
+      final nr = row + dr;
+      final nc = col + dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) return false;
+      if (board[nr * size + nc]) return false;
+    }
+    return true;
+  }
+
+  bool placeFromTray(int trayIndex, int row, int col) {
+    if (gameOver || trayIndex < 0 || trayIndex >= tray.length) return false;
+    final shape = tray[trayIndex];
+    if (shape == null || !canPlace(shape, row, col)) return false;
+
+    for (final (dr, dc) in shape.offsets) {
+      board[(row + dr) * size + (col + dc)] = true;
+    }
+    score += shape.offsets.length;
+    tray[trayIndex] = null;
+
+    _clearFullLines();
+    if (tray.every((s) => s == null)) {
+      _refillTray();
+    }
+    gameOver = !_hasAnyValidMove();
+    return true;
+  }
+
+  void _clearFullLines() {
+    final fullRows = <int>[];
+    final fullCols = <int>[];
+    for (int r = 0; r < size; r++) {
+      bool full = true;
+      for (int c = 0; c < size; c++) {
+        if (!board[r * size + c]) {
+          full = false;
+          break;
+        }
+      }
+      if (full) fullRows.add(r);
+    }
+    for (int c = 0; c < size; c++) {
+      bool full = true;
+      for (int r = 0; r < size; r++) {
+        if (!board[r * size + c]) {
+          full = false;
+          break;
+        }
+      }
+      if (full) fullCols.add(c);
+    }
+    for (final r in fullRows) {
+      for (int c = 0; c < size; c++) {
+        board[r * size + c] = false;
+      }
+    }
+    for (final c in fullCols) {
+      for (int r = 0; r < size; r++) {
+        board[r * size + c] = false;
+      }
+    }
+    final cleared = fullRows.length + fullCols.length;
+    if (cleared > 0) {
+      score += cleared * 10;
+    }
+  }
+
+  void _refillTray() {
+    tray = List<BlockShape?>.generate(
+      3,
+      (_) => catalog[_rng.nextInt(catalog.length)],
+    );
+  }
+
+  bool _hasAnyValidMove() {
+    for (final shape in tray) {
+      if (shape == null) continue;
+      for (int r = 0; r < size; r++) {
+        for (int c = 0; c < size; c++) {
+          if (canPlace(shape, r, c)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
+

@@ -217,6 +217,19 @@ class _MolaHubScreenState extends State<MolaHubScreen> {
               ),
             ),
       ),
+      (
+        id: 'block_puzzle',
+        title: 'Blok Bulmaca',
+        subtitle: '8×8 tahtada parçaları yerleştir, satır/sütun temizle',
+        icon: Icons.dashboard_customize_outlined,
+        onTap: () => _open(
+              _BlockPuzzleScreen(
+                bestScore: _highScores['block_puzzle'] ?? 0,
+                onScore: (s) => _recordScore('block_puzzle', s),
+                onInvite: (s) => _sendGameInvite('Blok Bulmaca', s),
+              ),
+            ),
+      ),
     ];
 
     return Scaffold(
@@ -1678,6 +1691,195 @@ class _MinesweeperGameScreenState extends State<_MinesweeperGameScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BlockPuzzleScreen extends StatefulWidget {
+  const _BlockPuzzleScreen({
+    required this.bestScore,
+    required this.onScore,
+    required this.onInvite,
+  });
+
+  final int bestScore;
+  final void Function(int score) onScore;
+  final Future<void> Function(int score) onInvite;
+
+  @override
+  State<_BlockPuzzleScreen> createState() => _BlockPuzzleScreenState();
+}
+
+class _BlockPuzzleScreenState extends State<_BlockPuzzleScreen> {
+  final BlockPuzzleEngine _engine = BlockPuzzleEngine(size: 8);
+  int _selectedTray = 0;
+  late int _best;
+
+  @override
+  void initState() {
+    super.initState();
+    _best = widget.bestScore;
+  }
+
+  void _placeAt(int r, int c) {
+    final placed = _engine.placeFromTray(_selectedTray, r, c);
+    if (!placed) return;
+    HapticFeedback.lightImpact();
+    if (_engine.score > _best) _best = _engine.score;
+    for (int i = 0; i < _engine.tray.length; i++) {
+      if (_engine.tray[i] != null) {
+        _selectedTray = i;
+        break;
+      }
+    }
+    if (_engine.gameOver) {
+      widget.onScore(_engine.score);
+    }
+    setState(() {});
+  }
+
+  void _reset() {
+    _engine.reset();
+    _selectedTray = 0;
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Blok Bulmaca'),
+        actions: [
+          IconButton(
+            tooltip: 'Skoru E2EE Paylaş',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: () => widget.onInvite(_engine.score),
+          ),
+          IconButton(
+            tooltip: 'Yeni Oyun',
+            icon: const Icon(Icons.refresh),
+            onPressed: _reset,
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Skor: ${_engine.score}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  'En İyi: $_best',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: primary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: GridView.builder(
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: _engine.size,
+                      mainAxisSpacing: 3,
+                      crossAxisSpacing: 3,
+                    ),
+                    itemCount: _engine.size * _engine.size,
+                    itemBuilder: (_, idx) {
+                      final r = idx ~/ _engine.size;
+                      final c = idx % _engine.size;
+                      final filled = _engine.board[idx];
+                      return InkWell(
+                        onTap: () => _placeAt(r, c),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: filled
+                                ? primary
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest
+                                    .withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (_engine.gameOver)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Hamle kalmadı! Yenile ile tekrar başlayın.',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            const Text(
+              'Önce alttan parça seçin, sonra tahtada bir kareye dokunun:',
+              style: TextStyle(fontSize: 11.5),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (int i = 0; i < _engine.tray.length; i++)
+                  _buildTrayPiece(i, _engine.tray[i], primary),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrayPiece(int idx, BlockShape? shape, Color primary) {
+    final selected = _selectedTray == idx && shape != null;
+    return InkWell(
+      onTap: shape == null ? null : () => setState(() => _selectedTray = idx),
+      child: Container(
+        width: 78,
+        height: 78,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? primary : Theme.of(context).dividerColor,
+            width: selected ? 2.2 : 1,
+          ),
+        ),
+        child: shape == null
+            ? const SizedBox.shrink()
+            : GridView.builder(
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 2,
+                  crossAxisSpacing: 2,
+                ),
+                itemCount: 9,
+                itemBuilder: (_, cellIdx) {
+                  final r = cellIdx ~/ 3;
+                  final c = cellIdx % 3;
+                  final active = shape.offsets.any((o) => o.$1 == r && o.$2 == c);
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: active ? primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

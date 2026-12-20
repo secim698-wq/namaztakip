@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class ModuleFlags {
   const ModuleFlags({
     this.quranReaderEnabled = true,
+    this.libraryEnabled = true,
     this.molaGamesEnabled = true,
     this.kerahatBadgeEnabled = true,
     this.qiblaToolEnabled = true,
@@ -14,6 +15,7 @@ class ModuleFlags {
   });
 
   final bool quranReaderEnabled;
+  final bool libraryEnabled;
   final bool molaGamesEnabled;
   final bool kerahatBadgeEnabled;
   final bool qiblaToolEnabled;
@@ -23,6 +25,7 @@ class ModuleFlags {
 
   ModuleFlags copyWith({
     bool? quranReaderEnabled,
+    bool? libraryEnabled,
     bool? molaGamesEnabled,
     bool? kerahatBadgeEnabled,
     bool? qiblaToolEnabled,
@@ -32,6 +35,7 @@ class ModuleFlags {
   }) {
     return ModuleFlags(
       quranReaderEnabled: quranReaderEnabled ?? this.quranReaderEnabled,
+      libraryEnabled: libraryEnabled ?? this.libraryEnabled,
       molaGamesEnabled: molaGamesEnabled ?? this.molaGamesEnabled,
       kerahatBadgeEnabled: kerahatBadgeEnabled ?? this.kerahatBadgeEnabled,
       qiblaToolEnabled: qiblaToolEnabled ?? this.qiblaToolEnabled,
@@ -43,6 +47,7 @@ class ModuleFlags {
 
   Map<String, dynamic> toJson() => {
         'quranReaderEnabled': quranReaderEnabled,
+        'libraryEnabled': libraryEnabled,
         'molaGamesEnabled': molaGamesEnabled,
         'kerahatBadgeEnabled': kerahatBadgeEnabled,
         'qiblaToolEnabled': qiblaToolEnabled,
@@ -54,6 +59,7 @@ class ModuleFlags {
   static ModuleFlags fromJson(Map<String, dynamic> json) {
     return ModuleFlags(
       quranReaderEnabled: (json['quranReaderEnabled'] as bool?) ?? true,
+      libraryEnabled: (json['libraryEnabled'] as bool?) ?? true,
       molaGamesEnabled: (json['molaGamesEnabled'] as bool?) ?? true,
       kerahatBadgeEnabled: (json['kerahatBadgeEnabled'] as bool?) ?? true,
       qiblaToolEnabled: (json['qiblaToolEnabled'] as bool?) ?? true,

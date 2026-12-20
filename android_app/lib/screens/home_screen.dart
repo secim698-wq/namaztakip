@@ -5,6 +5,7 @@ import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
 import '../features/tools/module_flags_service.dart';
 import '../features/quran/quran_reader_screen.dart';
+import '../features/library/religious_library_screen.dart';
 import '../widgets/day_kaza_card.dart';
 import '../widgets/mersin_live_prayer_card.dart';
 
@@ -373,6 +374,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const QuranReaderScreen(),
+                  ),
+                );
+              },
+            ),
+          if (ModuleFlagsService.instance.flags.libraryEnabled)
+            IconButton(
+              tooltip: 'Dini Kitaplar Kütüphanesi',
+              icon: const Icon(Icons.local_library_outlined),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReligiousLibraryScreen(),
                   ),
                 );
               },

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/database_helper.dart';
+import 'quran_integrity_service.dart';
 import 'quran_models.dart';
 import 'quran_search_engine.dart';
 import 'quran_seed_data.dart';
@@ -27,6 +28,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   List<QuranVerse> _versesInSurah = [];
   Map<String, QuranBookmark> _bookmarks = {};
   QuranReadingState _readingState = QuranReadingState.initial();
+  QuranIntegrityReport? _integrityReport;
 
   @override
   void initState() {
@@ -46,21 +48,35 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       final allVerses = await DatabaseHelper.instance.loadAllQuranVerses();
       final bookmarks = await DatabaseHelper.instance.loadQuranBookmarks();
       final state = await DatabaseHelper.instance.loadQuranReadingState();
-      if (!mounted) return;
-      _engine = QuranSearchEngine(
+      final report = QuranIntegrityService.audit(
         surahs: QuranSeedData.allSurahs,
         verses: allVerses.isNotEmpty ? allVerses : QuranSeedData.starterVerses,
       );
+      if (!mounted) return;
+      _engine = QuranSearchEngine(
+        surahs: QuranSeedData.allSurahs,
+        verses: report.validVerses,
+      );
       setState(() {
+        _integrityReport = report;
         _readingState = state;
-        _selectedSurahNo = state.lastSurahNumber.clamp(1, 114);
+        _selectedSurahNo = QuranLocator.clampSurah(state.lastSurahNumber);
         _bookmarks = {for (final b in bookmarks) b.referenceKey: b};
         _versesInSurah = _engine.versesForSurah(_selectedSurahNo);
         _loading = false;
       });
     } catch (_) {
+      final report = QuranIntegrityService.audit(
+        surahs: QuranSeedData.allSurahs,
+        verses: QuranSeedData.starterVerses,
+      );
       if (!mounted) return;
+      _engine = QuranSearchEngine(
+        surahs: QuranSeedData.allSurahs,
+        verses: report.validVerses,
+      );
       setState(() {
+        _integrityReport = report;
         _versesInSurah = _engine.versesForSurah(_selectedSurahNo);
         _loading = false;
       });
@@ -68,18 +84,19 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   }
 
   Future<void> _selectSurah(int surahNo, {int? ayahNo}) async {
-    final safeSurah = surahNo.clamp(1, 114);
-    final meta = _engine.surahByNumber(safeSurah);
+    final safeSurah = QuranLocator.clampSurah(surahNo);
+    final meta = QuranLocator.surahMeta(safeSurah);
+    final safeAyah = ayahNo != null ? QuranLocator.clampAyah(safeSurah, ayahNo) : 1;
     final verses = _engine.versesForSurah(safeSurah);
     setState(() {
       _selectedSurahNo = safeSurah;
-      _highlightAyahNo = ayahNo;
+      _highlightAyahNo = ayahNo != null ? safeAyah : null;
       _versesInSurah = verses;
     });
     final nextState = QuranReadingState(
       lastSurahNumber: safeSurah,
-      lastAyahNumber: ayahNo ?? 1,
-      lastPageNumber: meta?.startPage ?? 1,
+      lastAyahNumber: safeAyah,
+      lastPageNumber: meta.startPage,
       hatimCount: _readingState.hatimCount,
       updatedAtUtcMs: DateTime.now().toUtc().millisecondsSinceEpoch,
     );
@@ -354,6 +371,16 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
               const SizedBox(height: 6),
+              if (_integrityReport != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Bütünlük Raporu: ${_integrityReport!.surahCount}/${_integrityReport!.expectedSurahs} sure · '
+                    '${_integrityReport!.validVerseCount}/${_integrityReport!.expectedVerses} ayet doğrulandı · '
+                    'Karantina: ${_integrityReport!.quarantinedCount} · Tekrar: ${_integrityReport!.duplicateCount}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                ),
               const Text(
                 'Bu sürümde 114 sure metaverisi ve temel ayetler yerleşiktir. Tam 6236 ayet, özel hat fontları ve sesli tilavet MP3 dosyaları telif/boyut nedeniyle sahte dosya olarak gömülmemiştir; SHA-256 doğrulamalı paket içe aktarımı hazırdır.',
                 style: TextStyle(fontSize: 12),

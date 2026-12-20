@@ -1,7 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import '../features/prayer/mersin_daily_prayer_refresh_service.dart';
-import '../features/prayer/solar_calculation_service.dart';
+import '../features/prayer/mersin_live_clock_controller.dart';
 import '../services/mersin_prayer_times_service.dart';
 import '../services/notification_service.dart';
 
@@ -23,86 +22,135 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
   final MersinDailyPrayerRefreshService _refreshService =
       MersinDailyPrayerRefreshService.instance;
   final NotificationService _notifications = NotificationService.instance;
+  late final MersinLiveClockController _clock;
 
-  Timer? _ticker;
-  MersinDayTimings? _timings;
   Set<MersinPrayerSlot> _enabledAlarms = <MersinPrayerSlot>{};
-  DateTime _nowUtc = DateTime.now().toUtc();
-  bool _loading = true;
-  bool _refreshing = false;
-  bool _isFromCache = false;
-  bool _hasDeviationWarning = false;
-  bool _hasClockSkewWarning = false;
   bool _expanded = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
+    _clock = MersinLiveClockController(refreshService: _refreshService);
+    _clock.addListener(_onClockTick);
     _initData();
-    _refreshService.startDailyScheduler(
-      hideIdentity: widget.hideIdentity,
-      onRefreshed: (snap) {
-        if (!mounted) return;
-        _applySnapshot(snap);
-      },
-    );
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      final currentUtc = DateTime.now().toUtc();
-      final todayMersinKey = SolarCalculationService.mersinDateKey(currentUtc);
-      setState(() => _nowUtc = currentUtc);
+  }
 
-      if (_timings != null && _timings!.dateKey != todayMersinKey && !_refreshing) {
-        _refresh(forceRefresh: true);
-      }
-    });
+  void _onClockTick() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
+    _clock.removeListener(_onClockTick);
+    _clock.dispose();
     super.dispose();
-  }
-
-  void _applySnapshot(MersinRefreshSnapshot snap) {
-    setState(() {
-      if (snap.timings != null) _timings = snap.timings;
-      _isFromCache = snap.isFromCache;
-      _hasDeviationWarning = snap.hasDeviationWarning;
-      _hasClockSkewWarning = snap.hasClockSkewWarning;
-      _error = snap.errorMessage;
-      _loading = false;
-    });
   }
 
   Future<void> _initData() async {
     final alarms = await _refreshService.loadEnabledAlarms();
-    final snap = await _refreshService.checkAndRefreshIfNeeded(
-      hideIdentity: widget.hideIdentity,
-      overrideNow: _nowUtc,
-    );
-    if (!mounted) return;
-    setState(() => _enabledAlarms = alarms);
-    _applySnapshot(snap);
+    if (mounted) setState(() => _enabledAlarms = alarms);
+    await _clock.start(hideIdentity: widget.hideIdentity);
   }
 
-  Future<void> _refresh({bool forceRefresh = true}) async {
-    if (_refreshing) return;
-    setState(() => _refreshing = true);
-    final snap = await _refreshService.checkAndRefreshIfNeeded(
-      force: forceRefresh,
-      rescheduleAlarms: true,
-      hideIdentity: widget.hideIdentity,
-      overrideNow: DateTime.now().toUtc(),
+  Future<void> _refresh({bool forceRefresh = true}) => _clock.refresh(
+        force: forceRefresh,
+        rescheduleAlarms: true,
+        hideIdentity: widget.hideIdentity,
+      );
+
+  Future<void> _openDistrictPicker() async {
+    final chosen = await showModalBottomSheet<MersinDistrict>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                'Mersin İlçesi Seç (Diyanet GMT+03:00)',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+              ),
+            ),
+            for (final d in MersinDistrict.values)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  d == _clock.district
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text(d.displayName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  '${d.latitude.toStringAsFixed(4)}° K, ${d.longitude.toStringAsFixed(4)}° D',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                onTap: () => Navigator.of(ctx).pop(d),
+              ),
+          ],
+        ),
+      ),
     );
-    if (!mounted) return;
-    _applySnapshot(snap);
-    setState(() => _refreshing = false);
+    if (chosen != null) {
+      await _clock.selectDistrict(chosen, hideIdentity: widget.hideIdentity);
+    }
+  }
+
+  void _open30DaySheet() {
+    final days = _clock.build30DayDistrictSchedule();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        maxChildSize: 0.92,
+        builder: (_, scrollCtrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Mersin (${_clock.district.displayName}) · 30 Günlük Çevrimdışı Takvim',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                controller: scrollCtrl,
+                itemCount: days.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, idx) {
+                  final row = days[idx];
+                  final t = row.times;
+                  return ListTile(
+                    dense: true,
+                    title: Text(row.dateKey, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(
+                      'İms ${t[MersinPrayerSlot.fajr]!.formatted} · '
+                      'Gün ${t[MersinPrayerSlot.sunrise]!.formatted} · '
+                      'Öğl ${t[MersinPrayerSlot.dhuhr]!.formatted} · '
+                      'İkn ${t[MersinPrayerSlot.asr]!.formatted} · '
+                      'Akş ${t[MersinPrayerSlot.maghrib]!.formatted} · '
+                      'Yat ${t[MersinPrayerSlot.isha]!.formatted}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleAlarm(MersinPrayerSlot slot) async {
-    final timings = _timings;
+    final timings = _clock.timings;
     final prayerTime = timings?[slot];
     if (prayerTime == null) return;
 
@@ -150,25 +198,23 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
     final isDark = theme.brightness == Brightness.dark;
-    final timings = _timings;
-    final mersinWall = SolarCalculationService.toMersinWallClock(_nowUtc);
-    final nextPrayer = timings != null
-        ? MersinPrayerTimesService.computeNextPrayer(timings, _nowUtc)
-        : null;
-    final kerahat = (timings != null && widget.showKerahatBadge)
-        ? SolarCalculationService.evaluateKerahat(timings: timings, anyNow: _nowUtc)
-        : null;
-    final clockText =
-        '${mersinWall.hour.toString().padLeft(2, '0')}:'
-        '${mersinWall.minute.toString().padLeft(2, '0')}:'
-        '${mersinWall.second.toString().padLeft(2, '0')}';
+    final timings = _clock.timings;
+    final nextPrayer = _clock.nextPrayer;
+    final kerahat = widget.showKerahatBadge ? _clock.kerahatStatus : null;
+    final clockText = _clock.formattedClock;
+    final loading = _clock.loading;
+    final refreshing = _clock.refreshing;
+    final isFromCache = _clock.isFromCache;
+    final hasDeviationWarning = _clock.hasDeviationWarning;
+    final hasClockSkewWarning = _clock.hasClockSkewWarning;
+    final error = _clock.errorMessage;
 
-    final badgeColor = _hasDeviationWarning
+    final badgeColor = hasDeviationWarning
         ? const Color(0xFFB91C1C)
-        : (_isFromCache ? const Color(0xFFD97706) : const Color(0xFF15803D));
-    final badgeText = _hasDeviationWarning
+        : (isFromCache ? const Color(0xFFD97706) : const Color(0xFF15803D));
+    final badgeText = hasDeviationWarning
         ? 'Sapma Uyarısı'
-        : (_isFromCache ? 'Önbellek · $clockText' : 'TR · $clockText');
+        : (isFromCache ? 'Önbellek · $clockText' : 'TR · $clockText');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -182,29 +228,32 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                 Icon(Icons.mosque_outlined, size: 18, color: primary),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Mersin Canlı Vakitler',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                  child: GestureDetector(
+                    onTap: _openDistrictPicker,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Mersin · ${_clock.district.displayName} ▾',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                      Text(
-                        timings != null
-                            ? '${timings.gregorianDisplay}'
-                                '${timings.hijriDisplay.isNotEmpty ? ' · ${timings.hijriDisplay}' : ''}'
-                            : 'Europe/Istanbul (UTC+3)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                        Text(
+                          timings != null
+                              ? '${timings.gregorianDisplay}'
+                                  '${timings.hijriDisplay.isNotEmpty ? ' · ${timings.hijriDisplay}' : ''}'
+                              : 'Europe/Istanbul (UTC+3)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 Container(
@@ -225,9 +274,15 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
+                  tooltip: '30 Günlük Takvim',
+                  onPressed: _open30DaySheet,
+                  icon: const Icon(Icons.calendar_month_outlined, size: 18),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'Vakitleri yenile',
-                  onPressed: _refreshing ? null : () => _refresh(forceRefresh: true),
-                  icon: _refreshing
+                  onPressed: refreshing ? null : () => _refresh(forceRefresh: true),
+                  icon: refreshing
                       ? const SizedBox(
                           width: 15,
                           height: 15,
@@ -246,7 +301,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                 ),
               ],
             ),
-            if (_loading)
+            if (loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Center(
@@ -264,7 +319,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                   children: [
                     Expanded(
                       child: Text(
-                        _error ?? 'Vakitler yüklenemedi.',
+                        error ?? 'Vakitler yüklenemedi.',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: theme.colorScheme.error,
@@ -348,7 +403,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                     ],
                   ),
                 ),
-              if (_hasClockSkewWarning)
+              if (hasClockSkewWarning)
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
                   child: Text(
@@ -360,14 +415,14 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                     ),
                   ),
                 ),
-              if (_error != null && (_isFromCache || _hasDeviationWarning))
+              if (error != null && (isFromCache || hasDeviationWarning))
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    _error!,
+                    error,
                     style: TextStyle(
                       fontSize: 10.5,
-                      color: _hasDeviationWarning
+                      color: hasDeviationWarning
                           ? const Color(0xFFB91C1C)
                           : const Color(0xFFD97706),
                       fontWeight: FontWeight.w600,
