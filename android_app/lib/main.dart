@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'features/games/mola_hub_screen.dart';
+import 'features/prayer/mersin_daily_prayer_refresh_service.dart';
+import 'features/tools/module_flags_service.dart';
 import 'screens/decoy_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/lock_screen.dart';
@@ -15,6 +18,7 @@ import 'widgets/gift_welcome_sheet.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('tr_TR', null);
+  await ModuleFlagsService.instance.load();
 
   final controller = KazaController();
   await controller.initialize();
@@ -77,6 +81,9 @@ class _KazaTakipAppState extends State<KazaTakipApp> with WidgetsBindingObserver
           controller.isDecoyActive ||
           (hasLock && settings.secureScreenEnabled);
       QuickBridgeService.instance.setSecureWindow(shouldKeepSecure);
+      MersinDailyPrayerRefreshService.instance.checkAndRefreshIfNeeded(
+        hideIdentity: settings.hideIdentityInPrivacy && hasLock,
+      );
     }
   }
 
@@ -162,18 +169,37 @@ class _RootShellState extends State<_RootShell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    ModuleFlagsService.instance.addListener(_onFlagsChanged);
+  }
+
+  @override
+  void dispose() {
+    ModuleFlagsService.instance.removeListener(_onFlagsChanged);
+    super.dispose();
+  }
+
+  void _onFlagsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final showMola = ModuleFlagsService.instance.flags.molaGamesEnabled;
     final pages = [
       HomeScreen(controller: widget.controller),
       StatsScreen(controller: widget.controller),
+      if (showMola) MolaHubScreen(controller: widget.controller),
       MessagesScreen(controller: widget.controller),
       SettingsScreen(controller: widget.controller),
     ];
+    final safeIndex = _selectedIndex.clamp(0, pages.length - 1);
 
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: pages),
+      body: IndexedStack(index: safeIndex, children: pages),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
+        selectedIndex: safeIndex,
         onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
         destinations: [
           NavigationDestination(
@@ -198,6 +224,18 @@ class _RootShellState extends State<_RootShell> {
             ),
             label: 'İstatistik',
           ),
+          if (showMola)
+            NavigationDestination(
+              icon: Semantics(
+                label: 'Mola oyunları sekmesi',
+                child: const Icon(Icons.extension_outlined),
+              ),
+              selectedIcon: Semantics(
+                label: 'Mola oyunları sekmesi seçili',
+                child: const Icon(Icons.extension),
+              ),
+              label: 'Mola',
+            ),
           NavigationDestination(
             icon: Semantics(
               label: 'Mesajlar sekmesi',

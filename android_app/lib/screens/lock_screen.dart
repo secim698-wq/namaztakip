@@ -27,14 +27,21 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   Future<void> _tryBiometric() async {
-    setState(() => _error = null);
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
     final ok = await widget.controller.unlockWithBiometrics();
-    if (!ok && mounted) {
-      setState(() => _error = 'Biyometrik doğrulama tamamlanamadı.');
-    }
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      if (!ok) _error = 'Biyometrik doğrulama tamamlanamadı.';
+    });
   }
 
   Future<void> _submitPin() async {
+    if (_checking) return;
     final pin = _pinCtrl.text.trim();
     if (pin.length < 4) {
       setState(() => _error = 'Lütfen en az 4 haneli PIN girin.');
@@ -45,16 +52,20 @@ class _LockScreenState extends State<LockScreen> {
       _error = null;
     });
     final ok = await widget.controller.unlockWithPin(pin);
-    if (!ok && mounted) {
-      final waitSec = await widget.controller.remainingPinLockoutSeconds();
-      setState(() {
-        _checking = false;
-        _error = waitSec > 0
-            ? 'Çok fazla hatalı deneme. $waitSec sn sonra tekrar deneyin.'
-            : 'PIN hatalı. Tekrar deneyin.';
-        _pinCtrl.clear();
-      });
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _checking = false);
+      return;
     }
+    final waitSec = await widget.controller.remainingPinLockoutSeconds();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _error = waitSec > 0
+          ? 'Çok fazla hatalı deneme. $waitSec sn sonra tekrar deneyin.'
+          : 'PIN hatalı. Tekrar deneyin.';
+      _pinCtrl.clear();
+    });
   }
 
   @override

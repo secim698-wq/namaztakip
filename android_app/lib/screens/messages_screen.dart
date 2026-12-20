@@ -982,6 +982,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         EncryptedMessageType.tesvik,
                         EncryptedMessageType.kandil,
                         EncryptedMessageType.bayram,
+                        EncryptedMessageType.gameInvite,
                         EncryptedMessageType.ilerlemeKarti,
                       ])
                         Padding(

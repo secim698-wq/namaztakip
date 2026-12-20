@@ -75,25 +75,28 @@ void main() {
         now: refDate,
       );
 
+      // 05:14 Mersin (UTC+3) == 02:14 UTC
       final beforeFajr = MersinPrayerTimesService.computeNextPrayer(
         timings,
-        DateTime(2026, 12, 19, 5, 14),
+        DateTime.utc(2026, 12, 19, 2, 14),
       );
       expect(beforeFajr.slot, MersinPrayerSlot.fajr);
       expect(beforeFajr.isTomorrow, isFalse);
       expect(MersinPrayerTimesService.formatCountdown(beforeFajr.remaining), '01:00:00');
 
+      // 13:00 Mersin (UTC+3) == 10:00 UTC
       final midday = MersinPrayerTimesService.computeNextPrayer(
         timings,
-        DateTime(2026, 12, 19, 13, 0),
+        DateTime.utc(2026, 12, 19, 10, 0),
       );
       expect(midday.slot, MersinPrayerSlot.asr);
       expect(midday.isTomorrow, isFalse);
       expect(MersinPrayerTimesService.formatCountdown(midday.remaining), '02:28:00');
 
+      // 23:14 Mersin (UTC+3) == 20:14 UTC
       final afterIsha = MersinPrayerTimesService.computeNextPrayer(
         timings,
-        DateTime(2026, 12, 19, 23, 14),
+        DateTime.utc(2026, 12, 19, 20, 14),
       );
       expect(afterIsha.slot, MersinPrayerSlot.fajr);
       expect(afterIsha.isTomorrow, isTrue);

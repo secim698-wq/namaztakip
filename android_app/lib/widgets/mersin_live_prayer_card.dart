@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import '../features/prayer/mersin_daily_prayer_refresh_service.dart';
+import '../features/prayer/solar_calculation_service.dart';
 import '../services/mersin_prayer_times_service.dart';
 import '../services/notification_service.dart';
 
@@ -8,25 +10,30 @@ class MersinLivePrayerCard extends StatefulWidget {
   const MersinLivePrayerCard({
     super.key,
     required this.hideIdentity,
+    this.showKerahatBadge = true,
   });
 
   final bool hideIdentity;
+  final bool showKerahatBadge;
 
   @override
   State<MersinLivePrayerCard> createState() => _MersinLivePrayerCardState();
 }
 
 class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
-  final MersinPrayerTimesService _service = MersinPrayerTimesService.instance;
+  final MersinDailyPrayerRefreshService _refreshService =
+      MersinDailyPrayerRefreshService.instance;
   final NotificationService _notifications = NotificationService.instance;
 
   Timer? _ticker;
   MersinDayTimings? _timings;
   Set<MersinPrayerSlot> _enabledAlarms = <MersinPrayerSlot>{};
-  DateTime _now = DateTime.now();
+  DateTime _nowUtc = DateTime.now().toUtc();
   bool _loading = true;
   bool _refreshing = false;
   bool _isFromCache = false;
+  bool _hasDeviationWarning = false;
+  bool _hasClockSkewWarning = false;
   bool _expanded = true;
   String? _error;
 
@@ -34,13 +41,20 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
   void initState() {
     super.initState();
     _initData();
+    _refreshService.startDailyScheduler(
+      hideIdentity: widget.hideIdentity,
+      onRefreshed: (snap) {
+        if (!mounted) return;
+        _applySnapshot(snap);
+      },
+    );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      final current = DateTime.now();
-      final todayKey = MersinPrayerTimesService.formatDateKey(current);
-      setState(() => _now = current);
+      final currentUtc = DateTime.now().toUtc();
+      final todayMersinKey = SolarCalculationService.mersinDateKey(currentUtc);
+      setState(() => _nowUtc = currentUtc);
 
-      if (_timings != null && _timings!.dateKey != todayKey && !_refreshing) {
+      if (_timings != null && _timings!.dateKey != todayMersinKey && !_refreshing) {
         _refresh(forceRefresh: true);
       }
     });
@@ -52,52 +66,40 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
     super.dispose();
   }
 
-  Future<void> _initData() async {
-    final alarms = await _service.loadEnabledAlarms();
-    final result = await _service.loadOrFetchToday(now: _now);
-    if (!mounted) return;
+  void _applySnapshot(MersinRefreshSnapshot snap) {
     setState(() {
-      _enabledAlarms = alarms;
-      _timings = result.timings;
-      _isFromCache = result.isFromCache;
-      _error = result.errorMessage;
+      if (snap.timings != null) _timings = snap.timings;
+      _isFromCache = snap.isFromCache;
+      _hasDeviationWarning = snap.hasDeviationWarning;
+      _hasClockSkewWarning = snap.hasClockSkewWarning;
+      _error = snap.errorMessage;
       _loading = false;
     });
+  }
+
+  Future<void> _initData() async {
+    final alarms = await _refreshService.loadEnabledAlarms();
+    final snap = await _refreshService.checkAndRefreshIfNeeded(
+      hideIdentity: widget.hideIdentity,
+      overrideNow: _nowUtc,
+    );
+    if (!mounted) return;
+    setState(() => _enabledAlarms = alarms);
+    _applySnapshot(snap);
   }
 
   Future<void> _refresh({bool forceRefresh = true}) async {
     if (_refreshing) return;
     setState(() => _refreshing = true);
-    final result = await _service.loadOrFetchToday(
-      forceRefresh: forceRefresh,
-      now: DateTime.now(),
+    final snap = await _refreshService.checkAndRefreshIfNeeded(
+      force: forceRefresh,
+      rescheduleAlarms: true,
+      hideIdentity: widget.hideIdentity,
+      overrideNow: DateTime.now().toUtc(),
     );
     if (!mounted) return;
-    setState(() {
-      if (result.timings != null) {
-        _timings = result.timings;
-      }
-      _isFromCache = result.isFromCache;
-      _error = result.errorMessage;
-      _refreshing = false;
-    });
-    if (result.timings != null && _enabledAlarms.isNotEmpty) {
-      await _resyncEnabledAlarms(result.timings!);
-    }
-  }
-
-  Future<void> _resyncEnabledAlarms(MersinDayTimings timings) async {
-    for (final slot in _enabledAlarms) {
-      final t = timings[slot];
-      if (t == null) continue;
-      await _notifications.schedulePrayerTimeAlarm(
-        slotId: slot.slotId,
-        label: slot.label,
-        hour: t.hour,
-        minute: t.minute,
-        hideIdentity: widget.hideIdentity,
-      );
-    }
+    _applySnapshot(snap);
+    setState(() => _refreshing = false);
   }
 
   Future<void> _toggleAlarm(MersinPrayerSlot slot) async {
@@ -129,7 +131,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
       await _notifications.cancelPrayerTimeAlarm(slot.slotId);
     }
 
-    final updated = await _service.setAlarmEnabled(slot, nextEnabled);
+    final updated = await _refreshService.setAlarmEnabled(slot, nextEnabled);
     if (!mounted) return;
     setState(() => _enabledAlarms = updated);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -150,13 +152,24 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
     final primary = theme.colorScheme.primary;
     final isDark = theme.brightness == Brightness.dark;
     final timings = _timings;
+    final mersinWall = SolarCalculationService.toMersinWallClock(_nowUtc);
     final nextPrayer = timings != null
-        ? MersinPrayerTimesService.computeNextPrayer(timings, _now)
+        ? MersinPrayerTimesService.computeNextPrayer(timings, _nowUtc)
+        : null;
+    final kerahat = (timings != null && widget.showKerahatBadge)
+        ? SolarCalculationService.evaluateKerahat(timings: timings, anyNow: _nowUtc)
         : null;
     final clockText =
-        '${_now.hour.toString().padLeft(2, '0')}:'
-        '${_now.minute.toString().padLeft(2, '0')}:'
-        '${_now.second.toString().padLeft(2, '0')}';
+        '${mersinWall.hour.toString().padLeft(2, '0')}:'
+        '${mersinWall.minute.toString().padLeft(2, '0')}:'
+        '${mersinWall.second.toString().padLeft(2, '0')}';
+
+    final badgeColor = _hasDeviationWarning
+        ? const Color(0xFFB91C1C)
+        : (_isFromCache ? const Color(0xFFD97706) : const Color(0xFF15803D));
+    final badgeText = _hasDeviationWarning
+        ? 'Sapma Uyarısı'
+        : (_isFromCache ? 'Önbellek · $clockText' : 'TR · $clockText');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -184,7 +197,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                         timings != null
                             ? '${timings.gregorianDisplay}'
                                 '${timings.hijriDisplay.isNotEmpty ? ' · ${timings.hijriDisplay}' : ''}'
-                            : 'Diyanet İşleri Başkanlığı',
+                            : 'Europe/Istanbul (UTC+3)',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -198,18 +211,15 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: (_isFromCache ? const Color(0xFFD97706) : const Color(0xFF15803D))
-                        .withValues(alpha: isDark ? 0.25 : 0.12),
+                    color: badgeColor.withValues(alpha: isDark ? 0.25 : 0.12),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    _isFromCache ? 'Önbellek' : 'Canlı · $clockText',
+                    badgeText,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w800,
-                      color: _isFromCache
-                          ? const Color(0xFFD97706)
-                          : const Color(0xFF15803D),
+                      color: badgeColor,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -295,7 +305,7 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                             ),
                           ),
                           Text(
-                            'Saat ${nextPrayer.formattedTime} · Mersin',
+                            'Saat ${nextPrayer.formattedTime} · Mersin (UTC+3)',
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -318,14 +328,49 @@ class _MersinLivePrayerCardState extends State<MersinLivePrayerCard> {
                   ],
                 ),
               ),
-              if (_error != null && _isFromCache)
+              if (kerahat != null && kerahat.isActive)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded,
+                          size: 15, color: Color(0xFFD97706)),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '${kerahat.label}: ${kerahat.description}',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFD97706),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_hasClockSkewWarning)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Cihaz saati ağ saatinden sapmış görünüyor; otomatik tarih/saat ayarını kontrol edin.',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFFB91C1C),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              if (_error != null && (_isFromCache || _hasDeviationWarning))
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     _error!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
-                      color: Color(0xFFD97706),
+                      color: _hasDeviationWarning
+                          ? const Color(0xFFB91C1C)
+                          : const Color(0xFFD97706),
                       fontWeight: FontWeight.w600,
                     ),
                   ),

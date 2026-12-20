@@ -9,6 +9,7 @@ import '../services/backup_crypto_service.dart';
 import '../services/pdf_export_service.dart';
 import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
+import '../features/tools/tools_hub_screen.dart';
 import '../widgets/verification_card.dart';
 import 'admin_panel_screen.dart';
 import 'auth_screen.dart';
@@ -984,6 +985,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.extension_outlined, color: primary),
+              title: const Text(
+                'Modüller & Günlük Araçlar',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text(
+                'Mola oyunları, Kıble, Kerahat, Pomodoro, Su, Yapılacaklar, Bakım',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ToolsHubScreen(),
+                  ),
+                );
+              },
             ),
           ),
         ],

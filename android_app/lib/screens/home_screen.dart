@@ -3,6 +3,7 @@ import '../models/kaza_models.dart';
 import '../services/calculation_service.dart';
 import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
+import '../features/tools/module_flags_service.dart';
 import '../widgets/day_kaza_card.dart';
 import '../widgets/mersin_live_prayer_card.dart';
 
@@ -409,6 +410,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   MersinLivePrayerCard(
                     hideIdentity: settings.hideIdentityInPrivacy &&
                         (settings.pinLockEnabled || settings.biometricEnabled),
+                    showKerahatBadge:
+                        ModuleFlagsService.instance.flags.kerahatBadgeEnabled,
                   ),
                   if (c.isBackupOverdue)
                   Container(

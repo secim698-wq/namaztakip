@@ -290,21 +290,37 @@ class NotificationService {
         ? 'Planlanan saat geldi ($hh:$mm).'
         : '$label vakti girdi ($hh:$mm).';
 
+    final scheduledAt = _nextInstanceOfTimeIstanbul(hour, minute);
     try {
       await _plugin.zonedSchedule(
         notificationId,
         title,
         body,
-        _nextInstanceOfTime(hour, minute),
+        scheduledAt,
         details,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: DateTimeComponents.time,
       );
       return true;
     } catch (_) {
-      return false;
+      try {
+        await _plugin.zonedSchedule(
+          notificationId,
+          title,
+          body,
+          scheduledAt,
+          details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents: DateTimeComponents.time,
+        );
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
   }
 
@@ -320,11 +336,31 @@ class NotificationService {
   }
 
   tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
+    return _nextInstanceOfTimeIstanbul(hour, minute);
+  }
+
+  /// Always computes the next occurrence in `Europe/Istanbul` (UTC+3),
+  /// regardless of device timezone or VPN settings.
+  tz.TZDateTime _nextInstanceOfTimeIstanbul(int hour, int minute) {
     final safeHour = hour.clamp(0, 23);
     final safeMinute = minute.clamp(0, 59);
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, safeHour, safeMinute);
-    if (scheduled.isBefore(now)) {
+    tz.Location location;
+    try {
+      location = tz.getLocation('Europe/Istanbul');
+    } catch (_) {
+      tz_data.initializeTimeZones();
+      location = tz.getLocation('Europe/Istanbul');
+    }
+    final now = tz.TZDateTime.now(location);
+    var scheduled = tz.TZDateTime(
+      location,
+      now.year,
+      now.month,
+      now.day,
+      safeHour,
+      safeMinute,
+    );
+    if (!scheduled.isAfter(now)) {
       scheduled = scheduled.add(const Duration(days: 1));
     }
     return scheduled;

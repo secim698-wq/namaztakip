@@ -326,22 +326,32 @@ class MersinPrayerTimesService {
     );
   }
 
-  /// Computes the next upcoming prayer relative to [now].
+  /// Computes the next upcoming prayer relative to [now] strictly in Mersin
+  /// (`Europe/Istanbul`, UTC+3) wall time, regardless of device timezone/VPN.
   /// After Isha, rolls over to tomorrow's Fajr time.
   static NextPrayerCountdown computeNextPrayer(
     MersinDayTimings timings,
     DateTime now,
   ) {
+    final utcNow = now.toUtc();
+    final mersinNow = utcNow.add(const Duration(hours: 3));
+
     for (final slot in MersinPrayerSlot.values) {
       final t = timings[slot];
       if (t == null) continue;
-      final candidate = t.onDate(now);
-      if (candidate.isAfter(now)) {
+      final candidateUtc = DateTime.utc(
+        mersinNow.year,
+        mersinNow.month,
+        mersinNow.day,
+        t.hour - 3,
+        t.minute,
+      );
+      if (candidateUtc.isAfter(utcNow)) {
         return NextPrayerCountdown(
           slot: slot,
           label: slot.label,
-          targetTime: candidate,
-          remaining: candidate.difference(now),
+          targetTime: candidateUtc.add(const Duration(hours: 3)),
+          remaining: candidateUtc.difference(utcNow),
           formattedTime: t.formatted,
           isTomorrow: false,
         );
@@ -349,13 +359,18 @@ class MersinPrayerTimesService {
     }
 
     final fajr = timings[MersinPrayerSlot.fajr]!;
-    final tomorrow = DateTime(now.year, now.month, now.day + 1);
-    final nextTarget = fajr.onDate(tomorrow);
+    final nextTargetUtc = DateTime.utc(
+      mersinNow.year,
+      mersinNow.month,
+      mersinNow.day + 1,
+      fajr.hour - 3,
+      fajr.minute,
+    );
     return NextPrayerCountdown(
       slot: MersinPrayerSlot.fajr,
       label: MersinPrayerSlot.fajr.label,
-      targetTime: nextTarget,
-      remaining: nextTarget.difference(now),
+      targetTime: nextTargetUtc.add(const Duration(hours: 3)),
+      remaining: nextTargetUtc.difference(utcNow),
       formattedTime: fajr.formatted,
       isTomorrow: true,
     );

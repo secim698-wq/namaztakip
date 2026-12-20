@@ -11,7 +11,7 @@ class DatabaseHelper implements KazaRepository {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 6;
+  static const int _dbVersion = 7;
 
   Database? _database;
 
@@ -141,6 +141,7 @@ class DatabaseHelper implements KazaRepository {
 
     await _createV5SecureEcosystemTables(db);
     await _createV6SocialAndDirectoryTables(db);
+    await _createV7SuperAppTables(db);
     await db.insert('settings', const DebtSettings().toMap());
   }
 
@@ -318,6 +319,9 @@ class DatabaseHelper implements KazaRepository {
     }
     if (oldVersion < 6) {
       await _createV6SocialAndDirectoryTables(db);
+    }
+    if (oldVersion < 7) {
+      await _createV7SuperAppTables(db);
     }
   }
 
@@ -511,6 +515,49 @@ class DatabaseHelper implements KazaRepository {
     );
   }
 
+  /// Non-destructive v7 tables for Mersin prayer cache (UTC epoch), offline
+  /// mini-game high scores, modular feature flags, and lightweight quick todos.
+  Future<void> _createV7SuperAppTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS prayer_times_cache (
+        date_key TEXT PRIMARY KEY,
+        city TEXT NOT NULL DEFAULT 'Mersin',
+        method_name TEXT NOT NULL DEFAULT 'Diyanet',
+        payload_json TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 1,
+        deviation_minutes INTEGER NOT NULL DEFAULT 0,
+        fetched_at_utc INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_prayer_cache_fetched ON prayer_times_cache(fetched_at_utc DESC)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS game_high_scores (
+        game_id TEXT PRIMARY KEY,
+        best_score INTEGER NOT NULL DEFAULT 0,
+        best_streak INTEGER NOT NULL DEFAULT 0,
+        plays_count INTEGER NOT NULL DEFAULT 0,
+        updated_at_utc INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS module_flags (
+        module_key TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        updated_at_utc INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quick_todos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        done INTEGER NOT NULL DEFAULT 0,
+        created_at_utc INTEGER NOT NULL
+      )
+    ''');
+  }
+
   /// Appends a PII-free security audit event to the local v6 audit_logs table.
   Future<void> appendAuditLog({
     required String eventType,
@@ -522,7 +569,7 @@ class DatabaseHelper implements KazaRepository {
       'event_type': eventType,
       'actor_role': actorRole,
       'summary': summary,
-      'created_at': DateTime.now().millisecondsSinceEpoch,
+      'created_at': DateTime.now().toUtc().millisecondsSinceEpoch,
     });
   }
 
@@ -1383,5 +1430,113 @@ class DatabaseHelper implements KazaRepository {
       mergedNotes: mergedNotes,
       mergedFreezes: mergedFreezes,
     );
+  }
+
+  Future<void> upsertGameHighScore({
+    required String gameId,
+    required int score,
+    int streak = 0,
+  }) async {
+    final db = await database;
+    final nowUtc = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final existing = await db.query(
+      'game_high_scores',
+      where: 'game_id = ?',
+      whereArgs: [gameId],
+    );
+    if (existing.isEmpty) {
+      await db.insert('game_high_scores', {
+        'game_id': gameId,
+        'best_score': score,
+        'best_streak': streak,
+        'plays_count': 1,
+        'updated_at_utc': nowUtc,
+      });
+      return;
+    }
+    final prevBest = (existing.first['best_score'] as num?)?.toInt() ?? 0;
+    final prevStreak = (existing.first['best_streak'] as num?)?.toInt() ?? 0;
+    final prevPlays = (existing.first['plays_count'] as num?)?.toInt() ?? 0;
+    await db.update(
+      'game_high_scores',
+      {
+        'best_score': score > prevBest ? score : prevBest,
+        'best_streak': streak > prevStreak ? streak : prevStreak,
+        'plays_count': prevPlays + 1,
+        'updated_at_utc': nowUtc,
+      },
+      where: 'game_id = ?',
+      whereArgs: [gameId],
+    );
+  }
+
+  Future<Map<String, int>> loadAllGameHighScores() async {
+    final db = await database;
+    final rows = await db.query('game_high_scores');
+    return {
+      for (final row in rows)
+        row['game_id'] as String: (row['best_score'] as num?)?.toInt() ?? 0,
+    };
+  }
+
+  Future<void> savePrayerCacheDay({
+    required String dateKey,
+    required String payloadJson,
+    String city = 'Mersin',
+    String methodName = 'Diyanet',
+    bool verified = true,
+    int deviationMinutes = 0,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'prayer_times_cache',
+      {
+        'date_key': dateKey,
+        'city': city,
+        'method_name': methodName,
+        'payload_json': payloadJson,
+        'verified': verified ? 1 : 0,
+        'deviation_minutes': deviationMinutes,
+        'fetched_at_utc': DateTime.now().toUtc().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<Map<String, Object?>>> loadQuickTodos() async {
+    final db = await database;
+    return db.query('quick_todos', orderBy: 'done ASC, created_at_utc DESC');
+  }
+
+  Future<void> addQuickTodo(String title) async {
+    final clean = title.trim();
+    if (clean.isEmpty) return;
+    final db = await database;
+    await db.insert('quick_todos', {
+      'title': clean,
+      'done': 0,
+      'created_at_utc': DateTime.now().toUtc().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> toggleQuickTodo(int id, bool done) async {
+    final db = await database;
+    await db.update(
+      'quick_todos',
+      {'done': done ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteQuickTodo(int id) async {
+    final db = await database;
+    await db.delete('quick_todos', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> compactDatabase() async {
+    final db = await database;
+    await db.rawQuery('PRAGMA optimize');
+    await db.execute('VACUUM');
   }
 }

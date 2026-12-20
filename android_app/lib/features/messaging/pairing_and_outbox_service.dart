@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:uuid/uuid.dart';
 import '../../core/crypto/e2ee_crypto_service.dart';
+import '../../core/logging/structured_logger.dart';
 import 'messaging_transport.dart';
 
 enum EncryptedMessageType {
@@ -12,6 +13,7 @@ enum EncryptedMessageType {
   kandil('kandil', 'Kandil'),
   bayram('bayram', 'Bayram'),
   emoji('emoji', 'Tepki'),
+  gameInvite('game_invite', 'Oyun Daveti'),
   ilerlemeKarti('progress_card', 'İlerleme Kartı'),
   gunlukOzet('daily_summary', 'Günlük Özet'),
   deleteTombstone('delete', 'Silindi'),
@@ -88,6 +90,7 @@ class LocalChatMessage {
 }
 
 /// Prevents replay attacks by tracking seen message IDs and highest sequence per pair.
+/// Supports serialization so state can be persisted into SQLite `processed_messages`.
 class ReplayGuard {
   final Set<String> _seenMsgIds = {};
   final Map<String, int> _highestSeqBySender = {};
@@ -98,6 +101,7 @@ class ReplayGuard {
     required String msgId,
     required int sequenceNumber,
   }) {
+    if (sequenceNumber < 0) return false;
     if (_seenMsgIds.contains(msgId)) return false;
     final key = '$pairId|$senderDeviceId';
     final highest = _highestSeqBySender[key] ?? -1;
@@ -116,6 +120,35 @@ class ReplayGuard {
     final highest = _highestSeqBySender[key] ?? -1;
     if (sequenceNumber > highest) {
       _highestSeqBySender[key] = sequenceNumber;
+    }
+  }
+
+  int highestSequenceFor(String pairId, String senderDeviceId) =>
+      _highestSeqBySender['$pairId|$senderDeviceId'] ?? -1;
+
+  Map<String, dynamic> toJson() => {
+        'seenMsgIds': _seenMsgIds.toList(),
+        'highestSeqBySender': Map<String, int>.from(_highestSeqBySender),
+      };
+
+  void loadSnapshot(Map<String, dynamic> json) {
+    final seen = json['seenMsgIds'];
+    if (seen is List) {
+      for (final id in seen) {
+        if (id is String && id.isNotEmpty) _seenMsgIds.add(id);
+      }
+    }
+    final high = json['highestSeqBySender'];
+    if (high is Map<String, dynamic>) {
+      for (final entry in high.entries) {
+        if (entry.value is num) {
+          final incoming = (entry.value as num).toInt();
+          final current = _highestSeqBySender[entry.key] ?? -1;
+          if (incoming > current) {
+            _highestSeqBySender[entry.key] = incoming;
+          }
+        }
+      }
     }
   }
 }
@@ -159,14 +192,17 @@ class OutboxItem {
   final String? lastErrorCode;
 }
 
-/// High-level coordinator wrapping pairing, E2EE encryption, replay protection,
-/// offline outbox queue, and privacy-safe progress sharing (off by default).
+/// High-level coordinator wrapping pairing, E2EE v1/v2 encryption, persistent replay
+/// protection, idempotent outbox queue, key rotation, revocation, and TTL cleanup.
 class SecureMessagingSession {
   SecureMessagingSession({
     required this.crypto,
     required this.transport,
     this.backoffPolicy = const OutboxBackoffPolicy(),
-  });
+    int initialSequence = 0,
+    int initialKeyVersion = 1,
+  })  : _nextSequence = initialSequence < 0 ? 0 : initialSequence,
+        _activeKeyVersion = initialKeyVersion < 1 ? 1 : initialKeyVersion;
 
   final E2eeCryptoService crypto;
   final MessagingTransport transport;
@@ -176,8 +212,44 @@ class SecureMessagingSession {
 
   final List<OutboxItem> outbox = [];
   final List<LocalChatMessage> messages = [];
+  final Set<String> _deliveredIdempotencyKeys = {};
+  final Set<String> _revokedDeviceIds = {};
 
-  int _nextSequence = 0;
+  int _nextSequence;
+  int _activeKeyVersion;
+
+  int get activeKeyVersion => _activeKeyVersion;
+  int get nextSequenceNumber => _nextSequence;
+
+  int rotateKeyVersion() {
+    _activeKeyVersion += 1;
+    StructuredLogger.info(
+      'e2ee.key_rotation',
+      'Rotated active pair key version to kv$_activeKeyVersion.',
+    );
+    return _activeKeyVersion;
+  }
+
+  void revokeDevice(String deviceId) {
+    if (deviceId.trim().isNotEmpty) {
+      _revokedDeviceIds.add(deviceId.trim());
+    }
+  }
+
+  bool isDeviceRevoked(String deviceId) =>
+      _revokedDeviceIds.contains(deviceId.trim());
+
+  void seedSequence(int nextSequence) {
+    if (nextSequence > _nextSequence) {
+      _nextSequence = nextSequence;
+    }
+  }
+
+  Map<String, dynamic> exportReplaySnapshot() => replayGuard.toJson();
+
+  void importReplaySnapshot(Map<String, dynamic> json) {
+    replayGuard.loadSnapshot(json);
+  }
 
   String createInvitationCode() => crypto.generateInviteCode();
 
@@ -187,9 +259,17 @@ class SecureMessagingSession {
     required DevicePublicBundle peerBundle,
     required EncryptedMessageType type,
     required String text,
-    int keyVersion = 1,
+    int? keyVersion,
+    int protocolVersion = EncryptedEnvelope.currentProtocolVersion,
     bool isOnline = false,
   }) async {
+    if (isDeviceRevoked(peerBundle.deviceId)) {
+      throw const E2eeVerificationException(
+        'Bu cihaz iptal edildiği (revoked) için mesaj gönderilemez.',
+      );
+    }
+
+    final effectiveKeyVersion = keyVersion ?? _activeKeyVersion;
     final msgId = _uuid.v4();
     final idempotencyKey = _uuid.v4();
     final seq = _nextSequence++;
@@ -197,12 +277,13 @@ class SecureMessagingSession {
       localX25519KeyPair: localIdentity.x25519KeyPair,
       remoteX25519PublicKeyB64: peerBundle.x25519PublicKeyB64,
       pairId: pairId,
-      keyVersion: keyVersion,
+      keyVersion: effectiveKeyVersion,
+      protocolVersion: protocolVersion,
     );
     final payload = <String, dynamic>{
       'type': type.id,
       'text': text,
-      'sentAt': DateTime.now().toIso8601String(),
+      'sentAt': DateTime.now().toUtc().toIso8601String(),
     };
 
     final envelope = await crypto.encryptEnvelope(
@@ -211,9 +292,10 @@ class SecureMessagingSession {
       sender: localIdentity,
       recipientDeviceId: peerBundle.deviceId,
       sequenceNumber: seq,
-      keyVersion: keyVersion,
+      keyVersion: effectiveKeyVersion,
       pairKey: pairKey,
       payload: payload,
+      protocolVersion: protocolVersion,
     );
 
     messages.add(
@@ -237,7 +319,7 @@ class SecureMessagingSession {
         idempotencyKey: idempotencyKey,
         envelope: envelope,
         retryCount: 0,
-        nextRetryAtMs: DateTime.now().millisecondsSinceEpoch,
+        nextRetryAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
       ),
     );
 
@@ -247,18 +329,23 @@ class SecureMessagingSession {
     return envelope;
   }
 
-  Future<int> flushOutbox() async {
+  Future<int> flushOutbox({bool ignoreBackoff = false}) async {
     int deliveredCount = 0;
     final remaining = <OutboxItem>[];
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
 
     for (final item in outbox) {
-      if (item.nextRetryAtMs > nowMs) {
+      if (_deliveredIdempotencyKeys.contains(item.idempotencyKey)) {
+        continue;
+      }
+      if (!ignoreBackoff && item.nextRetryAtMs > nowMs) {
         remaining.add(item);
         continue;
       }
       try {
+        item.envelope.validateSchema();
         await transport.sendEnvelope(item.envelope);
+        _deliveredIdempotencyKeys.add(item.idempotencyKey);
         final idx = messages.indexWhere((m) => m.msgId == item.msgId);
         if (idx >= 0) {
           messages[idx] = messages[idx].copyWith(status: DeliveryStatus.delivered);
@@ -266,6 +353,10 @@ class SecureMessagingSession {
         deliveredCount += 1;
       } catch (e) {
         final nextRetry = item.retryCount + 1;
+        StructuredLogger.warn(
+          'e2ee.outbox_retry',
+          'Deferred envelope retry #$nextRetry (${e.runtimeType}).',
+        );
         remaining.add(
           OutboxItem(
             msgId: item.msgId,
@@ -285,12 +376,31 @@ class SecureMessagingSession {
     return deliveredCount;
   }
 
+  int purgeExpiredMessages({
+    required String pairId,
+    required int ttlSeconds,
+    int? nowMs,
+  }) {
+    if (ttlSeconds <= 0) return 0;
+    final refNow = nowMs ?? DateTime.now().toUtc().millisecondsSinceEpoch;
+    final thresholdMs = ttlSeconds * 1000;
+    final before = messages.length;
+    messages.removeWhere(
+      (m) => m.pairId == pairId && (refNow - m.timestampMs) >= thresholdMs,
+    );
+    return before - messages.length;
+  }
+
   Future<List<LocalChatMessage>> pullAndDecrypt({
     required String pairId,
     required DeviceIdentity localIdentity,
     required DevicePublicBundle peerBundle,
     required int afterSequenceExclusive,
   }) async {
+    if (isDeviceRevoked(peerBundle.deviceId)) {
+      return const <LocalChatMessage>[];
+    }
+
     final envelopes = await transport.fetchEnvelopes(
       pairId: pairId,
       recipientDeviceId: localIdentity.deviceId,
@@ -299,6 +409,21 @@ class SecureMessagingSession {
     final accepted = <LocalChatMessage>[];
 
     for (final envelope in envelopes) {
+      try {
+        envelope.validateSchema();
+      } on E2eeVerificationException catch (e) {
+        StructuredLogger.warn('e2ee.invalid_envelope', e.message);
+        continue;
+      }
+
+      if (envelope.senderDeviceId != peerBundle.deviceId) {
+        StructuredLogger.warn(
+          'e2ee.sender_mismatch',
+          'Rejected envelope from unexpected sender device.',
+        );
+        continue;
+      }
+
       final allowed = replayGuard.canAccept(
         pairId: envelope.pairId,
         senderDeviceId: envelope.senderDeviceId,
@@ -312,6 +437,7 @@ class SecureMessagingSession {
         remoteX25519PublicKeyB64: peerBundle.x25519PublicKeyB64,
         pairId: envelope.pairId,
         keyVersion: envelope.keyVersion,
+        protocolVersion: envelope.protocolVersion,
       );
       final payload = await crypto.decryptEnvelope(
         envelope: envelope,
