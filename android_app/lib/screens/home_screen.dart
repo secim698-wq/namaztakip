@@ -4,6 +4,7 @@ import '../services/calculation_service.dart';
 import '../state/kaza_controller.dart';
 import '../theme/app_theme.dart';
 import '../features/tools/module_flags_service.dart';
+import '../features/quran/quran_reader_screen.dart';
 import '../widgets/day_kaza_card.dart';
 import '../widgets/mersin_live_prayer_card.dart';
 
@@ -364,6 +365,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          if (ModuleFlagsService.instance.flags.quranReaderEnabled)
+            IconButton(
+              tooltip: 'Kur’an-ı Kerim & Arama',
+              icon: const Icon(Icons.menu_book_outlined),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const QuranReaderScreen(),
+                  ),
+                );
+              },
+            ),
           IconButton(
             tooltip: 'Hazır Şablonlar',
             icon: const Icon(Icons.view_timeline_outlined),

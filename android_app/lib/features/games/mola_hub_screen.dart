@@ -191,6 +191,32 @@ class _MolaHubScreenState extends State<MolaHubScreen> {
               ),
             ),
       ),
+      (
+        id: 'snake',
+        title: 'Yılan (Snake)',
+        subtitle: 'Klasik 12×12 çevrimdışı yılan oyunu',
+        icon: Icons.gesture,
+        onTap: () => _open(
+              _SnakeGameScreen(
+                bestScore: _highScores['snake'] ?? 0,
+                onScore: (s) => _recordScore('snake', s),
+                onInvite: (s) => _sendGameInvite('Yılan', s),
+              ),
+            ),
+      ),
+      (
+        id: 'minesweeper',
+        title: 'Mayın Tarlası',
+        subtitle: '8×8 güvenli ilk hamle, bayrak ve taşma açılış',
+        icon: Icons.grid_on_outlined,
+        onTap: () => _open(
+              _MinesweeperGameScreen(
+                bestScore: _highScores['minesweeper'] ?? 0,
+                onScore: (s) => _recordScore('minesweeper', s),
+                onInvite: (s) => _sendGameInvite('Mayın Tarlası', s),
+              ),
+            ),
+      ),
     ];
 
     return Scaffold(
@@ -1271,6 +1297,387 @@ class _ReflexAndPopScreenState extends State<_ReflexAndPopScreen> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SnakeGameScreen extends StatefulWidget {
+  const _SnakeGameScreen({
+    required this.bestScore,
+    required this.onScore,
+    required this.onInvite,
+  });
+
+  final int bestScore;
+  final void Function(int score) onScore;
+  final Future<void> Function(int score) onInvite;
+
+  @override
+  State<_SnakeGameScreen> createState() => _SnakeGameScreenState();
+}
+
+class _SnakeGameScreenState extends State<_SnakeGameScreen> {
+  final SnakeEngine _engine = SnakeEngine(gridSize: 12);
+  Timer? _timer;
+  bool _running = false;
+  late int _best;
+
+  @override
+  void initState() {
+    super.initState();
+    _best = widget.bestScore;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startOrPause() {
+    if (_engine.gameOver) {
+      _reset();
+    }
+    if (_running) {
+      _timer?.cancel();
+      setState(() => _running = false);
+      return;
+    }
+    setState(() => _running = true);
+    _timer = Timer.periodic(const Duration(milliseconds: 240), (_) {
+      if (!mounted) return;
+      final alive = _engine.tick();
+      if (!alive) {
+        _timer?.cancel();
+        _running = false;
+        HapticFeedback.mediumImpact();
+        if (_engine.score > _best) _best = _engine.score;
+        widget.onScore(_engine.score);
+      } else if (_engine.score > _best) {
+        _best = _engine.score;
+      }
+      setState(() {});
+    });
+  }
+
+  void _reset() {
+    _timer?.cancel();
+    _engine.reset();
+    setState(() => _running = false);
+  }
+
+  void _steer(SnakeDir dir) {
+    _engine.setDirection(dir);
+    if (!_running && !_engine.gameOver) {
+      _startOrPause();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final bodySet = _engine.body.toSet();
+    final head = _engine.body.first;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Yılan (Snake)'),
+        actions: [
+          IconButton(
+            tooltip: 'Skoru E2EE Paylaş',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: () => widget.onInvite(_engine.score),
+          ),
+          IconButton(
+            tooltip: 'Yeniden Başlat',
+            icon: const Icon(Icons.refresh),
+            onPressed: _reset,
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Skor: ${_engine.score}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  'En İyi: $_best',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: primary),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _startOrPause,
+                  icon: Icon(_running ? Icons.pause : Icons.play_arrow),
+                  label: Text(_running ? 'Duraklat' : (_engine.gameOver ? 'Tekrar' : 'Başla')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: GestureDetector(
+                    onVerticalDragUpdate: (d) {
+                      if (d.delta.dy < -6) _steer(SnakeDir.up);
+                      if (d.delta.dy > 6) _steer(SnakeDir.down);
+                    },
+                    onHorizontalDragUpdate: (d) {
+                      if (d.delta.dx < -6) _steer(SnakeDir.left);
+                      if (d.delta.dx > 6) _steer(SnakeDir.right);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: primary.withValues(alpha: 0.4), width: 2),
+                      ),
+                      child: GridView.builder(
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: _engine.gridSize,
+                          mainAxisSpacing: 2,
+                          crossAxisSpacing: 2,
+                        ),
+                        itemCount: _engine.gridSize * _engine.gridSize,
+                        itemBuilder: (_, idx) {
+                          final x = idx % _engine.gridSize;
+                          final y = idx ~/ _engine.gridSize;
+                          final pt = SnakePoint(x, y);
+                          Color color = Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.45);
+                          if (pt == _engine.food) {
+                            color = Colors.amber.shade600;
+                          } else if (pt == head) {
+                            color = primary;
+                          } else if (bodySet.contains(pt)) {
+                            color = primary.withValues(alpha: 0.65);
+                          }
+                          return DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (_engine.gameOver)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Oyun bitti! Yeniden başlamak için Başla / Tekrar düğmesine basın.',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            Column(
+              children: [
+                IconButton.filledTonal(
+                  onPressed: () => _steer(SnakeDir.up),
+                  icon: const Icon(Icons.keyboard_arrow_up),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton.filledTonal(
+                      onPressed: () => _steer(SnakeDir.left),
+                      icon: const Icon(Icons.keyboard_arrow_left),
+                    ),
+                    const SizedBox(width: 48),
+                    IconButton.filledTonal(
+                      onPressed: () => _steer(SnakeDir.right),
+                      icon: const Icon(Icons.keyboard_arrow_right),
+                    ),
+                  ],
+                ),
+                IconButton.filledTonal(
+                  onPressed: () => _steer(SnakeDir.down),
+                  icon: const Icon(Icons.keyboard_arrow_down),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MinesweeperGameScreen extends StatefulWidget {
+  const _MinesweeperGameScreen({
+    required this.bestScore,
+    required this.onScore,
+    required this.onInvite,
+  });
+
+  final int bestScore;
+  final void Function(int score) onScore;
+  final Future<void> Function(int score) onInvite;
+
+  @override
+  State<_MinesweeperGameScreen> createState() => _MinesweeperGameScreenState();
+}
+
+class _MinesweeperGameScreenState extends State<_MinesweeperGameScreen> {
+  final MinesweeperEngine _engine = MinesweeperEngine(rows: 8, cols: 8, mineCount: 10);
+  bool _flagMode = false;
+  late int _best;
+
+  @override
+  void initState() {
+    super.initState();
+    _best = widget.bestScore;
+  }
+
+  int get _currentScore => _engine.revealedSafeCount * 10 + (_engine.won ? 100 : 0);
+
+  void _tapCell(int r, int c) {
+    if (_flagMode) {
+      _engine.toggleFlag(r, c);
+    } else {
+      _engine.reveal(r, c);
+      if (_engine.gameOver || _engine.won) {
+        HapticFeedback.mediumImpact();
+        final s = _currentScore;
+        if (s > _best) _best = s;
+        widget.onScore(s);
+      }
+    }
+    setState(() {});
+  }
+
+  void _reset() {
+    _engine.reset();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final remainingMines = _engine.mineCount - _engine.flagsUsed;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mayın Tarlası'),
+        actions: [
+          IconButton(
+            tooltip: 'Skoru E2EE Paylaş',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: () => widget.onInvite(_currentScore),
+          ),
+          IconButton(
+            tooltip: 'Yeni Oyun',
+            icon: const Icon(Icons.refresh),
+            onPressed: _reset,
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Mayın: $remainingMines',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  'Skor: $_currentScore · En İyi: $_best',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: primary),
+                ),
+                FilterChip(
+                  label: const Text('Bayrak'),
+                  avatar: const Icon(Icons.flag, size: 16),
+                  selected: _flagMode,
+                  onSelected: (v) => setState(() => _flagMode = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: GridView.builder(
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: _engine.cols,
+                      mainAxisSpacing: 3,
+                      crossAxisSpacing: 3,
+                    ),
+                    itemCount: _engine.rows * _engine.cols,
+                    itemBuilder: (_, idx) {
+                      final r = idx ~/ _engine.cols;
+                      final c = idx % _engine.cols;
+                      final cell = _engine.cells[idx];
+                      final label = !cell.isRevealed
+                          ? (cell.isFlagged ? '⚑' : '')
+                          : (cell.isMine
+                              ? '●'
+                              : (cell.adjacentMines == 0 ? '' : '${cell.adjacentMines}'));
+                      return InkWell(
+                        onTap: () => _tapCell(r, c),
+                        onLongPress: () {
+                          _engine.toggleFlag(r, c);
+                          setState(() {});
+                        },
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            color: cell.isRevealed
+                                ? (cell.isMine
+                                    ? Colors.red.shade400
+                                    : Theme.of(context).colorScheme.surfaceContainerHighest)
+                                : primary.withValues(alpha: 0.22),
+                          ),
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: cell.isMine ? Colors.white : null,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (_engine.won)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                  'Tebrikler! Tüm güvenli kareler açıldı.',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              )
+            else if (_engine.gameOver)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                  'Mayına bastınız! Yenile düğmesiyle tekrar deneyin.',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

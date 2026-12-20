@@ -4,6 +4,8 @@ import 'package:sqflite/sqflite.dart';
 import '../models/kaza_models.dart';
 import '../services/backup_crypto_service.dart';
 import '../services/calculation_service.dart';
+import '../features/quran/quran_models.dart';
+import '../features/quran/quran_seed_data.dart';
 import 'repositories/kaza_repository.dart';
 
 class DatabaseHelper implements KazaRepository {
@@ -11,7 +13,7 @@ class DatabaseHelper implements KazaRepository {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 7;
+  static const int _dbVersion = 8;
 
   Database? _database;
 
@@ -142,6 +144,7 @@ class DatabaseHelper implements KazaRepository {
     await _createV5SecureEcosystemTables(db);
     await _createV6SocialAndDirectoryTables(db);
     await _createV7SuperAppTables(db);
+    await _createV8QuranFtsTables(db);
     await db.insert('settings', const DebtSettings().toMap());
   }
 
@@ -322,6 +325,9 @@ class DatabaseHelper implements KazaRepository {
     }
     if (oldVersion < 7) {
       await _createV7SuperAppTables(db);
+    }
+    if (oldVersion < 8) {
+      await _createV8QuranFtsTables(db);
     }
   }
 
@@ -554,6 +560,79 @@ class DatabaseHelper implements KazaRepository {
         title TEXT NOT NULL,
         done INTEGER NOT NULL DEFAULT 0,
         created_at_utc INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  /// Non-destructive v8 tables for Quran metadata (114 surahs), verses,
+  /// optional FTS5 full-text search index (with graceful fallback), bookmarks,
+  /// and hatim / reading progress state.
+  Future<void> _createV8QuranFtsTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quran_surahs (
+        surah_no INTEGER PRIMARY KEY,
+        name_tr TEXT NOT NULL,
+        name_ar TEXT NOT NULL,
+        ayah_count INTEGER NOT NULL,
+        revelation_type TEXT NOT NULL,
+        start_juz INTEGER NOT NULL,
+        start_page INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quran_verses (
+        surah_no INTEGER NOT NULL,
+        ayah_no INTEGER NOT NULL,
+        page_no INTEGER NOT NULL,
+        juz_no INTEGER NOT NULL,
+        hizb_no INTEGER NOT NULL,
+        arabic_uthmani TEXT NOT NULL,
+        arabic_plain TEXT NOT NULL,
+        turkish_meal TEXT NOT NULL,
+        turkish_norm TEXT NOT NULL,
+        tefsir_short TEXT NOT NULL DEFAULT '',
+        sajdah INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (surah_no, ayah_no)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_quran_verses_page ON quran_verses(page_no)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_quran_verses_juz ON quran_verses(juz_no)',
+    );
+    try {
+      await db.execute('''
+        CREATE VIRTUAL TABLE IF NOT EXISTS quran_fts USING fts5(
+          surah_no UNINDEXED,
+          ayah_no UNINDEXED,
+          arabic_plain,
+          turkish_norm,
+          tefsir_short
+        )
+      ''');
+    } catch (_) {
+      // Older Android SQLite builds may omit FTS5; search falls back cleanly to LIKE.
+    }
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quran_bookmarks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        surah_no INTEGER NOT NULL,
+        ayah_no INTEGER NOT NULL,
+        color_hex INTEGER NOT NULL DEFAULT 4287315294,
+        note TEXT NOT NULL DEFAULT '',
+        created_at_utc INTEGER NOT NULL,
+        UNIQUE(surah_no, ayah_no)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS quran_reading_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_surah_no INTEGER NOT NULL DEFAULT 1,
+        last_ayah_no INTEGER NOT NULL DEFAULT 1,
+        last_page_no INTEGER NOT NULL DEFAULT 1,
+        hatim_count INTEGER NOT NULL DEFAULT 0,
+        updated_at_utc INTEGER NOT NULL DEFAULT 0
       )
     ''');
   }
@@ -1538,5 +1617,177 @@ class DatabaseHelper implements KazaRepository {
     final db = await database;
     await db.rawQuery('PRAGMA optimize');
     await db.execute('VACUUM');
+  }
+
+  Future<void> seedQuranIfEmpty() async {
+    final db = await database;
+    final surahCountRes = await db.rawQuery('SELECT COUNT(*) AS c FROM quran_surahs');
+    final surahCount = Sqflite.firstIntValue(surahCountRes) ?? 0;
+    final verseCountRes = await db.rawQuery('SELECT COUNT(*) AS c FROM quran_verses');
+    final verseCount = Sqflite.firstIntValue(verseCountRes) ?? 0;
+
+    if (surahCount == 0) {
+      final batch = db.batch();
+      for (final s in QuranSeedData.allSurahs) {
+        batch.insert(
+          'quran_surahs',
+          s.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    }
+
+    if (verseCount == 0) {
+      await upsertQuranVerses(QuranSeedData.starterVerses);
+    }
+  }
+
+  Future<void> upsertQuranVerses(List<QuranVerse> verses) async {
+    if (verses.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final v in verses) {
+        await txn.insert(
+          'quran_verses',
+          v.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        try {
+          await txn.delete(
+            'quran_fts',
+            where: 'surah_no = ? AND ayah_no = ?',
+            whereArgs: [v.surahNumber, v.ayahNumber],
+          );
+          await txn.insert('quran_fts', {
+            'surah_no': v.surahNumber,
+            'ayah_no': v.ayahNumber,
+            'arabic_plain': v.arabicPlain,
+            'turkish_norm': v.turkishNorm,
+            'tefsir_short': QuranTextNormalizer.normalizeTurkish(v.tefsirShort),
+          });
+        } catch (_) {
+          // FTS5 optional fallback.
+        }
+      }
+    });
+  }
+
+  Future<List<QuranVerse>> loadQuranVersesForSurah(int surahNo) async {
+    final db = await database;
+    final rows = await db.query(
+      'quran_verses',
+      where: 'surah_no = ?',
+      whereArgs: [surahNo],
+      orderBy: 'ayah_no ASC',
+    );
+    return rows.map(QuranVerse.fromMap).toList();
+  }
+
+  Future<List<QuranVerse>> loadAllQuranVerses() async {
+    final db = await database;
+    final rows = await db.query(
+      'quran_verses',
+      orderBy: 'surah_no ASC, ayah_no ASC',
+    );
+    return rows.map(QuranVerse.fromMap).toList();
+  }
+
+  Future<List<QuranVerse>> searchQuranFtsOrFallback(
+    String rawQuery, {
+    int limit = 40,
+  }) async {
+    final trimmed = rawQuery.trim();
+    if (trimmed.isEmpty) return [];
+    final isArabic = QuranTextNormalizer.containsArabicScript(trimmed);
+    final norm = isArabic
+        ? QuranTextNormalizer.normalizeArabic(trimmed)
+        : QuranTextNormalizer.normalizeTurkish(trimmed);
+    if (norm.isEmpty) return [];
+
+    final db = await database;
+    final tokens = norm.split(' ').where((t) => t.isNotEmpty).toList();
+    final safeFtsQuery = tokens.map((t) {
+      final clean = t.replaceAll('"', '');
+      return '"$clean"*';
+    }).join(' AND ');
+
+    try {
+      final col = isArabic ? 'arabic_plain' : 'turkish_norm';
+      final ftsRows = await db.rawQuery(
+        '''
+        SELECT v.* FROM quran_fts f
+        JOIN quran_verses v ON v.surah_no = f.surah_no AND v.ayah_no = f.ayah_no
+        WHERE f.$col MATCH ?
+        LIMIT ?
+        ''',
+        [safeFtsQuery, limit],
+      );
+      if (ftsRows.isNotEmpty) {
+        return ftsRows.map(QuranVerse.fromMap).toList();
+      }
+    } catch (_) {
+      // Fallback below when FTS5 module is unavailable on device ROM.
+    }
+
+    final likePattern = '%$norm%';
+    final col = isArabic ? 'arabic_plain' : 'turkish_norm';
+    final rows = await db.query(
+      'quran_verses',
+      where: '$col LIKE ? OR tefsir_short LIKE ?',
+      whereArgs: [likePattern, likePattern],
+      orderBy: 'surah_no ASC, ayah_no ASC',
+      limit: limit,
+    );
+    return rows.map(QuranVerse.fromMap).toList();
+  }
+
+  Future<List<QuranBookmark>> loadQuranBookmarks() async {
+    final db = await database;
+    final rows = await db.query(
+      'quran_bookmarks',
+      orderBy: 'created_at_utc DESC',
+    );
+    return rows.map(QuranBookmark.fromMap).toList();
+  }
+
+  Future<void> upsertQuranBookmark(QuranBookmark bookmark) async {
+    final db = await database;
+    await db.insert(
+      'quran_bookmarks',
+      {
+        'surah_no': bookmark.surahNumber,
+        'ayah_no': bookmark.ayahNumber,
+        'color_hex': bookmark.colorHex,
+        'note': bookmark.note.trim(),
+        'created_at_utc': bookmark.createdAtUtcMs,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteQuranBookmark(int surahNo, int ayahNo) async {
+    final db = await database;
+    await db.delete(
+      'quran_bookmarks',
+      where: 'surah_no = ? AND ayah_no = ?',
+      whereArgs: [surahNo, ayahNo],
+    );
+  }
+
+  Future<QuranReadingState> loadQuranReadingState() async {
+    final db = await database;
+    final rows = await db.query('quran_reading_state', where: 'id = 1');
+    if (rows.isEmpty) return QuranReadingState.initial();
+    return QuranReadingState.fromMap(rows.first);
+  }
+
+  Future<void> saveQuranReadingState(QuranReadingState state) async {
+    final db = await database;
+    await db.insert(
+      'quran_reading_state',
+      state.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 }

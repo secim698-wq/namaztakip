@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/logging/structured_logger.dart';
 import '../../data/database_helper.dart';
 import '../prayer/solar_calculation_service.dart';
+import '../quran/quran_reader_screen.dart';
 import 'module_flags_service.dart';
 
 class ToolsHubScreen extends StatefulWidget {
@@ -180,6 +181,29 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                     ),
                   ),
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('Kur’an-ı Kerim & FTS5 Arama modülü'),
+                    value: flags.quranReaderEnabled,
+                    onChanged: (v) => _flagsService.update(
+                      flags.copyWith(quranReaderEnabled: v),
+                    ),
+                  ),
+                  if (flags.quranReaderEnabled)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const QuranReaderScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.menu_book_outlined),
+                        label: const Text('Kur’an Okuyucu & Arama’yı Aç'),
+                      ),
+                    ),
                   SwitchListTile(
                     dense: true,
                     title: const Text('Mola mini-oyunlar sekmesi'),

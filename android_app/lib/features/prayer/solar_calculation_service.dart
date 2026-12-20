@@ -160,12 +160,12 @@ class SolarCalculationService {
       return _radToDeg(math.atan(1.0 / (1.0 + math.tan(diff))));
     }
 
+    // Apply standard Diyanet precautionary temkin offsets (aligned with Mersin, Akdeniz).
     final fajr = solarNoonHours - hourAngleHours(-18.0);
-    final sunrise = solarNoonHours - hourAngleHours(-0.833);
-    // Diyanet adds a small ~5 min precautionary temkin on Dhuhr zenith.
-    final dhuhr = solarNoonHours + (5.0 / 60.0);
-    final asr = solarNoonHours + hourAngleHours(asrAltitudeDeg());
-    final maghrib = solarNoonHours + hourAngleHours(-0.833);
+    final sunrise = solarNoonHours - hourAngleHours(-0.833) - (7.0 / 60.0);
+    final dhuhr = solarNoonHours + (7.0 / 60.0);
+    final asr = solarNoonHours + hourAngleHours(asrAltitudeDeg()) + (5.0 / 60.0);
+    final maghrib = solarNoonHours + hourAngleHours(-0.833) + (7.0 / 60.0);
     final isha = solarNoonHours + hourAngleHours(-17.0);
 
     MersinPrayerTime toTime(MersinPrayerSlot slot, double hours) {

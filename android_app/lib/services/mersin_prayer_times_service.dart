@@ -2,6 +2,32 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+enum MersinDistrict {
+  akdeniz('Akdeniz', 36.8121, 34.6415),
+  toroslar('Toroslar', 36.8492, 34.6020),
+  yenisehir('Yenişehir', 36.7916, 34.5739),
+  mezitli('Mezitli', 36.7541, 34.5356),
+  tarsus('Tarsus', 36.9165, 34.8952),
+  erdemli('Erdemli', 36.6050, 34.3084),
+  silifke('Silifke', 36.3778, 33.9344),
+  anamur('Anamur', 36.0751, 32.8369),
+  bozyazi('Bozyazı', 36.0984, 32.9718),
+  gulnar('Gülnar', 36.3408, 33.3974),
+  mut('Mut', 36.6439, 33.4384),
+  aydincik('Aydıncık', 36.1436, 33.3204),
+  camliyayla('Çamlıyayla', 37.1686, 34.6033);
+
+  const MersinDistrict(this.displayName, this.latitude, this.longitude);
+
+  final String displayName;
+  final double latitude;
+  final double longitude;
+
+  Uri buildAlAdhanUri() => Uri.parse(
+        'https://api.aladhan.com/v1/timings?latitude=$latitude&longitude=$longitude&method=13',
+      );
+}
+
 enum MersinPrayerSlot {
   fajr(0, 'İmsak', 'Fajr'),
   sunrise(1, 'Güneş', 'Sunrise'),
@@ -176,6 +202,10 @@ class MersinPrayerTimesService {
   static const String alarmsKey = 'mersin_prayer_alarms_enabled_v1';
   static const String apiEndpoint =
       'https://api.aladhan.com/v1/timingsByCity?city=Mersin&country=Turkey&method=13';
+  static Uri endpointForDistrict(MersinDistrict district) =>
+      district == MersinDistrict.akdeniz
+          ? Uri.parse(apiEndpoint)
+          : district.buildAlAdhanUri();
 
   static const Map<int, String> _turkishHijriMonths = {
     1: 'Muharrem',

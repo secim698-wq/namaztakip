@@ -319,3 +319,246 @@ class OfflineWordBank {
     (word: 'SUKUR', hint: 'Nimetin kıymetini bilmek'),
   ];
 }
+
+enum SnakeDir { up, down, left, right }
+
+class SnakePoint {
+  const SnakePoint(this.x, this.y);
+  final int x;
+  final int y;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SnakePoint && other.x == x && other.y == y;
+
+  @override
+  int get hashCode => Object.hash(x, y);
+}
+
+/// Pure-Dart deterministic Snake engine (12x12 grid, wall/self collision, food spawn).
+class SnakeEngine {
+  SnakeEngine({this.gridSize = 12, Random? random}) : _rng = random ?? Random() {
+    reset();
+  }
+
+  final int gridSize;
+  final Random _rng;
+
+  List<SnakePoint> body = [];
+  SnakeDir direction = SnakeDir.right;
+  SnakeDir _pendingDirection = SnakeDir.right;
+  SnakePoint food = const SnakePoint(8, 6);
+  int score = 0;
+  bool gameOver = false;
+
+  void reset() {
+    final mid = gridSize ~/ 2;
+    body = [
+      SnakePoint(mid, mid),
+      SnakePoint(mid - 1, mid),
+      SnakePoint(mid - 2, mid),
+    ];
+    direction = SnakeDir.right;
+    _pendingDirection = SnakeDir.right;
+    score = 0;
+    gameOver = false;
+    _spawnFood();
+  }
+
+  void setDirection(SnakeDir next) {
+    final opposite = (direction == SnakeDir.up && next == SnakeDir.down) ||
+        (direction == SnakeDir.down && next == SnakeDir.up) ||
+        (direction == SnakeDir.left && next == SnakeDir.right) ||
+        (direction == SnakeDir.right && next == SnakeDir.left);
+    if (!opposite) {
+      _pendingDirection = next;
+    }
+  }
+
+  bool tick() {
+    if (gameOver) return false;
+    direction = _pendingDirection;
+    final head = body.first;
+    final next = switch (direction) {
+      SnakeDir.up => SnakePoint(head.x, head.y - 1),
+      SnakeDir.down => SnakePoint(head.x, head.y + 1),
+      SnakeDir.left => SnakePoint(head.x - 1, head.y),
+      SnakeDir.right => SnakePoint(head.x + 1, head.y),
+    };
+
+    if (next.x < 0 ||
+        next.x >= gridSize ||
+        next.y < 0 ||
+        next.y >= gridSize) {
+      gameOver = true;
+      return false;
+    }
+
+    final ateFood = next == food;
+    final bodyToCheck = ateFood ? body : body.sublist(0, body.length - 1);
+    if (bodyToCheck.contains(next)) {
+      gameOver = true;
+      return false;
+    }
+
+    body.insert(0, next);
+    if (ateFood) {
+      score += 10;
+      _spawnFood();
+    } else {
+      body.removeLast();
+    }
+    return true;
+  }
+
+  void _spawnFood() {
+    final occupied = body.toSet();
+    final empties = <SnakePoint>[];
+    for (int y = 0; y < gridSize; y++) {
+      for (int x = 0; x < gridSize; x++) {
+        final pt = SnakePoint(x, y);
+        if (!occupied.contains(pt)) empties.add(pt);
+      }
+    }
+    if (empties.isEmpty) {
+      gameOver = true;
+      return;
+    }
+    food = empties[_rng.nextInt(empties.length)];
+  }
+}
+
+class MinesweeperCell {
+  MinesweeperCell({
+    this.isMine = false,
+    this.isRevealed = false,
+    this.isFlagged = false,
+    this.adjacentMines = 0,
+  });
+
+  bool isMine;
+  bool isRevealed;
+  bool isFlagged;
+  int adjacentMines;
+}
+
+/// Pure-Dart Minesweeper engine with safe first click, flood-fill reveal, and flags.
+class MinesweeperEngine {
+  MinesweeperEngine({
+    this.rows = 8,
+    this.cols = 8,
+    this.mineCount = 10,
+    Random? random,
+  }) : _rng = random ?? Random() {
+    reset();
+  }
+
+  final int rows;
+  final int cols;
+  final int mineCount;
+  final Random _rng;
+
+  late List<MinesweeperCell> cells;
+  bool initialized = false;
+  bool gameOver = false;
+  bool won = false;
+  int flagsUsed = 0;
+
+  void reset() {
+    cells = List<MinesweeperCell>.generate(rows * cols, (_) => MinesweeperCell());
+    initialized = false;
+    gameOver = false;
+    won = false;
+    flagsUsed = 0;
+  }
+
+  int _idx(int r, int c) => r * cols + c;
+
+  void _placeMinesAvoiding(int safeR, int safeC) {
+    final candidates = <int>[];
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        if ((r - safeR).abs() <= 1 && (c - safeC).abs() <= 1) continue;
+        candidates.add(_idx(r, c));
+      }
+    }
+    candidates.shuffle(_rng);
+    final count = min(mineCount, candidates.length);
+    for (int i = 0; i < count; i++) {
+      cells[candidates[i]].isMine = true;
+    }
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        final cell = cells[_idx(r, c)];
+        if (cell.isMine) continue;
+        int adj = 0;
+        for (int dr = -1; dr <= 1; dr++) {
+          for (int dc = -1; dc <= 1; dc++) {
+            final nr = r + dr;
+            final nc = c + dc;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+              if (cells[_idx(nr, nc)].isMine) adj++;
+            }
+          }
+        }
+        cell.adjacentMines = adj;
+      }
+    }
+    initialized = true;
+  }
+
+  void toggleFlag(int r, int c) {
+    if (gameOver || won) return;
+    final cell = cells[_idx(r, c)];
+    if (cell.isRevealed) return;
+    cell.isFlagged = !cell.isFlagged;
+    flagsUsed += cell.isFlagged ? 1 : -1;
+  }
+
+  void reveal(int r, int c) {
+    if (gameOver || won) return;
+    if (!initialized) {
+      _placeMinesAvoiding(r, c);
+    }
+    final cell = cells[_idx(r, c)];
+    if (cell.isRevealed || cell.isFlagged) return;
+    if (cell.isMine) {
+      cell.isRevealed = true;
+      gameOver = true;
+      for (final other in cells) {
+        if (other.isMine) other.isRevealed = true;
+      }
+      return;
+    }
+
+    final stack = <(int, int)>[(r, c)];
+    while (stack.isNotEmpty) {
+      final (cr, cc) = stack.removeLast();
+      final cur = cells[_idx(cr, cc)];
+      if (cur.isRevealed || cur.isFlagged) continue;
+      cur.isRevealed = true;
+      if (cur.adjacentMines == 0) {
+        for (int dr = -1; dr <= 1; dr++) {
+          for (int dc = -1; dc <= 1; dc++) {
+            final nr = cr + dr;
+            final nc = cc + dc;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+              final next = cells[_idx(nr, nc)];
+              if (!next.isRevealed && !next.isMine) {
+                stack.add((nr, nc));
+              }
+            }
+          }
+        }
+      }
+    }
+
+    final safeRemaining = cells.where((c) => !c.isMine && !c.isRevealed).length;
+    if (safeRemaining == 0) {
+      won = true;
+    }
+  }
+
+  int get revealedSafeCount => cells.where((c) => !c.isMine && c.isRevealed).length;
+}
+

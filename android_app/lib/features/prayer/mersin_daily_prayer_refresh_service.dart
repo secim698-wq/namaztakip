@@ -67,9 +67,23 @@ class MersinDailyPrayerRefreshService {
   Future<MersinRefreshSnapshot>? _inFlight;
   Timer? _midnightTimer;
   MersinRefreshSnapshot? _latestSnapshot;
+  MersinDistrict _district = MersinDistrict.akdeniz;
 
   MersinRefreshSnapshot? get latestSnapshot => _latestSnapshot;
   String? get lastRefreshedDayKey => _lastRefreshedDayKey;
+  MersinDistrict get district => _district;
+
+  Future<MersinRefreshSnapshot> setDistrict(
+    MersinDistrict nextDistrict, {
+    bool rescheduleAlarms = true,
+  }) {
+    _district = nextDistrict;
+    _lastRefreshedDayKey = null;
+    return checkAndRefreshIfNeeded(
+      force: true,
+      rescheduleAlarms: rescheduleAlarms,
+    );
+  }
 
   static Future<({String body, DateTime? serverDateUtc})> _defaultHttpsGetWithDate(
     Uri uri,
@@ -209,7 +223,7 @@ class MersinDailyPrayerRefreshService {
 
     try {
       final response = await _httpFetcher(
-        Uri.parse(MersinPrayerTimesService.apiEndpoint),
+        MersinPrayerTimesService.endpointForDistrict(_district),
       );
       final parsed = MersinPrayerTimesService.parseAlAdhanJson(
         response.body,
